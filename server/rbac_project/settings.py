@@ -80,3 +80,4 @@ PASSWORD_HASHERS = [
 
 LOGIN_URL = "login"
 LOGOUT_REDIRECT_URL = "login"
+CSRF_TRUSTED_ORIGINS = ["http://localhost:5173"]

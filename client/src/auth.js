@@ -1,21 +1,23 @@
-// TEMPORARY: demo accounts for building the UI only.
-// Real login will be checked by the Django backend later.
-const DEMO_USERS = [
-  { email: "admin@demo.com", password: "Admin@123", role: "admin" },
-  { email: "manager@demo.com", password: "Manager@123", role: "manager" },
-  { email: "employee@demo.com", password: "Employee@123", role: "employee" },
-  { email: "auditor@demo.com", password: "Auditor@123", role: "auditor" },
-  { email: "external@demo.com", password: "External@123", role: "external" },
-];
+function getCookie(name) {
+  const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));
+  return match ? decodeURIComponent(match[2]) : "";
+}
 
-export function login(email, password) {
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      const user = DEMO_USERS.find(
-        (u) => u.email === email.trim().toLowerCase() && u.password === password
-      );
-      if (!user) reject(new Error("Incorrect email or password"));
-      else resolve({ email: user.email, role: user.role });
-    }, 500); // small delay to mimic a real request
+export async function login(email, password) {
+  // Ask Django to set the CSRF cookie first
+  await fetch("/api/csrf/", { credentials: "include" });
+
+  const res = await fetch("/api/login/", {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRFToken": getCookie("csrftoken"),
+    },
+    body: JSON.stringify({ email, password }),
   });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Login failed");
+  return data; // { email, role }
 }
