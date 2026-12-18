@@ -81,3 +81,10 @@ PASSWORD_HASHERS = [
 LOGIN_URL = "login"
 LOGOUT_REDIRECT_URL = "login"
 CSRF_TRUSTED_ORIGINS = ["http://localhost:5173"]
+MEDIA_ROOT = BASE_DIR / "media"
+# Context rules: extra checks on top of the role check
+POLICY_TIMEZONE = "Asia/Kolkata"
+CONTEXT_POLICY = {
+    "restricted": {"hours": (9, 18), "allowed_ips": ["127.0.0.1", "::1"]},
+    "confidential": {"hours": (8, 20)},
+}

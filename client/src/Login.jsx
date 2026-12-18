@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
+import { COMPANY } from "./config";
 import "./Login.css";
-
-const COMPANY = "Compliance Group Solutions Pvt Ltd";
 
 function getCookie(name) {
   const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));

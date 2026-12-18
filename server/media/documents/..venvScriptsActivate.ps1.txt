@@ -1,0 +1,2 @@
+.\.venv\Scripts\Activate.ps1
+cd "C:\Users\USER\OneDrive\Desktop\RBAC\Role-Based-Access-Control-"

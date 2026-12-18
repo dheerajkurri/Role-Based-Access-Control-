@@ -1,0 +1,1 @@
+export const COMPANY = "Myth Solution Pvt Ltd";
