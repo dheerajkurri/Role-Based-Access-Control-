@@ -3,6 +3,11 @@ export function getCookie(name) {
   return match ? decodeURIComponent(match[2]) : "";
 }
 
+// Tell the app when the server says the session is over
+function checkSession(res) {
+  if (res.status === 401) window.dispatchEvent(new Event("session-expired"));
+}
+
 export async function api(path, options = {}) {
   const res = await fetch(path, {
     credentials: "include",
@@ -13,6 +18,7 @@ export async function api(path, options = {}) {
       ...(options.headers || {}),
     },
   });
+  checkSession(res);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "Request failed");
   return data;
@@ -26,6 +32,7 @@ export async function apiUpload(path, formData) {
     headers: { "X-CSRFToken": getCookie("csrftoken") },
     body: formData,
   });
+  checkSession(res);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "Upload failed");
   return data;
@@ -33,6 +40,7 @@ export async function apiUpload(path, formData) {
 
 export async function downloadFile(path, filename) {
   const res = await fetch(path, { credentials: "include" });
+  checkSession(res);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error || "Download failed");

@@ -6,13 +6,20 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
 
-  // If the user already has a valid session, skip the login page
+  // Skip the login page if there is already a valid session
   useEffect(() => {
     fetch("/api/me/", { credentials: "include" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => setUser(data))
       .catch(() => setUser(null))
       .finally(() => setChecking(false));
+  }, []);
+
+  // Back to the login page when the server ends the session (idle timeout)
+  useEffect(() => {
+    const onExpired = () => setUser(null);
+    window.addEventListener("session-expired", onExpired);
+    return () => window.removeEventListener("session-expired", onExpired);
   }, []);
 
   if (checking) return null;

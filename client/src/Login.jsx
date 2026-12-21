@@ -1,40 +1,32 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { login } from "./auth";
 import { COMPANY } from "./config";
+import { Icon } from "./icons";
+import { Notice } from "./ui";
 import "./Login.css";
 
-function getCookie(name) {
-  const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));
-  return match ? decodeURIComponent(match[2]) : "";
-}
+const FEATURES = [
+  "Role-based access to every document",
+  "Context rules for sensitive files",
+  "Tamper-evident audit trail",
+  "Automatic alerts for suspicious activity",
+];
+const ROLES = ["Admin", "Manager", "Employee", "Auditor", "External Viewer"];
 
 export default function Login({ onLogin }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-
-  // Ask Django to set the CSRF cookie before the first login attempt
-  useEffect(() => {
-    fetch("/api/csrf/", { credentials: "include" });
-  }, []);
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
     setLoading(true);
     try {
-      const res = await fetch("/api/login/", {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRFToken": getCookie("csrftoken"),
-        },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Login failed");
-      onLogin(data); // { email, role }
+      const user = await login(email, password);
+      onLogin(user);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -43,76 +35,64 @@ export default function Login({ onLogin }) {
   }
 
   return (
-    <div className="login-page">
-      <div className="login-card">
-        <div className="login-left">
-          <div className="brand">
-            <svg viewBox="0 0 24 24" fill="none" stroke="url(#g)" strokeWidth="1.6"
-                 strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <defs>
-                <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#ee7724" />
-                  <stop offset="100%" stopColor="#b44593" />
-                </linearGradient>
-              </defs>
-              <path d="M12 2l8 3v6c0 5-3.4 9.3-8 11-4.6-1.7-8-6-8-11V5l8-3z" />
-              <path d="M9 12l2 2 4-4" />
-            </svg>
-            <h1>{COMPANY}</h1>
-            <p className="tagline">Secure Access Portal</p>
+    <div className="auth">
+      <section className="auth-side">
+        <form className="auth-card" onSubmit={handleSubmit}>
+          <div className="brand-mark big"><Icon name="shield" size={26} /></div>
+          <p className="auth-company">{COMPANY}</p>
+          <h1 className="auth-title">Welcome back</h1>
+          <p className="auth-sub">Sign in to your account to continue.</p>
+
+          {error && <Notice kind="error">{error}</Notice>}
+
+          <div className="field">
+            <label htmlFor="email">Email</label>
+            <input id="email" className="input" type="email" placeholder="you@company.com"
+                   value={email} onChange={(e) => setEmail(e.target.value)}
+                   autoComplete="email" required autoFocus />
           </div>
 
-          <h2>Please login to your account</h2>
-
-          {error && <div className="error-box">{error}</div>}
-
-          <form onSubmit={handleSubmit}>
-            <div className="field">
-              <input
-                type="email"
-                placeholder="Email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoComplete="email"
-                required
-                autoFocus
-              />
+          <div className="field">
+            <label htmlFor="password">Password</label>
+            <div className="input-wrap">
+              <input id="password" className="input" type={show ? "text" : "password"}
+                     placeholder="Enter your password" value={password}
+                     onChange={(e) => setPassword(e.target.value)}
+                     autoComplete="current-password" required />
+              <button type="button" className="eye" onClick={() => setShow((s) => !s)}
+                      aria-label={show ? "Hide password" : "Show password"}>
+                <Icon name={show ? "eyeoff" : "eye"} size={18} />
+              </button>
             </div>
-            <div className="field">
-              <input
-                type="password"
-                placeholder="Password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                required
-              />
-            </div>
-            <button className="login-btn" type="submit" disabled={loading}>
-              {loading ? "SIGNING IN..." : "LOG IN"}
-            </button>
-          </form>
+          </div>
 
-          <p className="note">Accounts are created by your administrator.</p>
-          <p className="copyright">© {new Date().getFullYear()} {COMPANY}</p>
-        </div>
+          <button className="btn btn-primary btn-block" type="submit" disabled={loading}>
+            {loading ? "Signing in..." : "Sign in"}
+          </button>
 
-        <div className="login-right">
+          <p className="auth-note">Accounts are created by your administrator.</p>
+          <p className="auth-copy">© {new Date().getFullYear()} {COMPANY}</p>
+        </form>
+      </section>
+
+      <section className="auth-hero">
+        <div className="hero-inner">
+          <span className="hero-tag">Secure Access Portal</span>
           <h2>Access that fits your role</h2>
           <p>
-            Every request is checked on the server against your role and
-            permissions, and every access attempt is recorded in a tamper-evident
-            audit log.
+            Every request is checked on the server against your role, the document
+            sensitivity and the context of the request. Every attempt is recorded.
           </p>
+          <ul className="hero-list">
+            {FEATURES.map((f) => (
+              <li key={f}><Icon name="check" size={18} /> {f}</li>
+            ))}
+          </ul>
           <div className="roles">
-            <span>Admin</span>
-            <span>Manager</span>
-            <span>Employee</span>
-            <span>Auditor</span>
-            <span>External Viewer</span>
+            {ROLES.map((r) => <span key={r}>{r}</span>)}
           </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

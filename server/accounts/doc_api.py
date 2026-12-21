@@ -14,6 +14,25 @@ ALLOWED_EXTENSIONS = {".pdf", ".txt", ".docx", ".xlsx", ".png", ".jpg", ".jpeg"}
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 SENSITIVITIES = [value for value, _label in Document.SENSITIVITY_CHOICES]
 
+# The first bytes that every genuine file of that type starts with
+SIGNATURES = {
+    ".pdf": (b"%PDF",),
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+    ".docx": (b"PK\x03\x04",),
+    ".xlsx": (b"PK\x03\x04",),
+}
+
+
+def _content_matches(upload, ext):
+    """Reject files whose content does not match their extension."""
+    head = upload.read(4096)
+    upload.seek(0)
+    if ext == ".txt":
+        return b"\x00" not in head  # plain text has no NUL bytes
+    return head.startswith(SIGNATURES[ext])
+
 
 def _doc_json(d):
     return {
@@ -57,16 +76,25 @@ def documents_list_create(request):
     shared = request.POST.get("shared_externally") == "true"
     upload = request.FILES.get("file")
 
-    if not title:
-        return JsonResponse({"error": "Title is required"}, status=400)
+    if not title or len(title) > 200:
+        return JsonResponse({"error": "Title is required (up to 200 characters)"}, status=400)
+    if len(description) > 2000:
+        return JsonResponse({"error": "Description is too long"}, status=400)
     if sensitivity not in SENSITIVITIES:
         return JsonResponse({"error": "Choose a valid sensitivity level"}, status=400)
     if upload is None:
         return JsonResponse({"error": "Choose a file to upload"}, status=400)
-    if os.path.splitext(upload.name)[1].lower() not in ALLOWED_EXTENSIONS:
+
+    ext = os.path.splitext(upload.name)[1].lower()
+    if ext not in ALLOWED_EXTENSIONS:
         return JsonResponse({"error": "File type not allowed"}, status=400)
     if upload.size > MAX_UPLOAD_BYTES:
         return JsonResponse({"error": "File is larger than 10 MB"}, status=400)
+    if not _content_matches(upload, ext):
+        log_event(request, request.user.email, "document_upload",
+                  f"content does not match {ext}", "denied")
+        return JsonResponse({"error": f"File content does not match the {ext} type"}, status=400)
+
     if shared and request.user.role != "admin":
         return JsonResponse({"error": "Only an admin can share documents externally"}, status=403)
     if shared and sensitivity == "restricted":
@@ -88,13 +116,23 @@ def documents_list_create(request):
 @roles_required("admin", "manager", "employee", "external")
 def document_download(request, doc_id):
     doc = Document.objects.filter(id=doc_id).first()
+
+    # A missing document and a forbidden one look the same, so IDs cannot be probed
     if doc is None:
-        return JsonResponse({"error": "Document not found"}, status=404)
+        log_event(request, request.user.email, "document_download",
+                  f"id {doc_id} (not found)", "denied")
+        return JsonResponse({"error": "Access denied"}, status=403)
 
     target = f"{doc.id}: {doc.title}"
     if not can_view_document(request.user, doc):
         log_event(request, request.user.email, "document_download", target, "denied")
         return JsonResponse({"error": "Access denied"}, status=403)
+
+    allowed, reason = check_context(doc, request)
+    if not allowed:
+        log_event(request, request.user.email, "document_download",
+                  f"{target} ({reason})", "denied")
+        return JsonResponse({"error": f"Access denied: {reason}"}, status=403)
 
     try:
         handle = doc.file.open("rb")

@@ -50,7 +50,8 @@ class User(AbstractUser):
 
 
 class AuditLog(models.Model):
-    """Each entry stores the hash of the previous entry (a hash chain)."""
+    """Each entry stores the hash of the previous entry (a hash chain).
+    The application can only add entries, never edit or delete them."""
     timestamp = models.DateTimeField(default=timezone.now)
     user_email = models.CharField(max_length=254, blank=True)
     action = models.CharField(max_length=50)
@@ -59,6 +60,14 @@ class AuditLog(models.Model):
     ip_address = models.CharField(max_length=45, blank=True, null=True)
     prev_hash = models.CharField(max_length=64)
     entry_hash = models.CharField(max_length=64)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise PermissionError("Audit log entries cannot be modified")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError("Audit log entries cannot be deleted")
 
     def __str__(self):
         return f"#{self.id} {self.action} {self.result}"

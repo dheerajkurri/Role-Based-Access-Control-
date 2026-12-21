@@ -1,17 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, apiUpload, downloadFile } from "./api";
-import { COMPANY } from "./config";
+import { LEVELS, formatDate } from "./config";
+import { Icon } from "./icons";
+import { LevelBadge, Notice } from "./ui";
 import "./Login.css";
 
-const SENSITIVITY = [
-  ["public", "Public"],
-  ["internal", "Internal"],
-  ["confidential", "Confidential"],
-  ["restricted", "Restricted"],
-];
-const LABEL = Object.fromEntries(SENSITIVITY);
-
-export default function DocumentsPage({ user, onBack }) {
+export default function DocumentsPage({ user }) {
   const [docs, setDocs] = useState([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -20,6 +14,8 @@ export default function DocumentsPage({ user, onBack }) {
   const [fileKey, setFileKey] = useState(0);
   const [shared, setShared] = useState(false);
   const [expiry, setExpiry] = useState("");
+  const [query, setQuery] = useState("");
+  const [level, setLevel] = useState("all");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
@@ -83,33 +79,53 @@ export default function DocumentsPage({ user, onBack }) {
     }
   }
 
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return docs.filter(
+      (d) =>
+        (level === "all" || d.sensitivity === level) &&
+        (!q || (d.title + " " + d.description).toLowerCase().includes(q))
+    );
+  }, [docs, query, level]);
+
   return (
-    <div className="login-page">
-      <div className="wide-card">
-        <div className="top-row">
-          <div>
-            <p className="company">{COMPANY}</p>
-            <h1>Documents</h1>
+    <>
+      {error && <Notice kind="error">{error}</Notice>}
+      {message && <Notice kind="success">{message}</Notice>}
+
+      {canUpload && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <h3 className="card-title">Upload a document</h3>
+              <p className="card-sub">The sensitivity level decides which roles can open the file.</p>
+            </div>
           </div>
-          <button className="btn-small" onClick={onBack}>Back</button>
-        </div>
-
-        {error && <div className="error-box">{error}</div>}
-        {message && <div className="success-box">{message}</div>}
-
-        {canUpload && (
-          <form className="doc-form" onSubmit={handleUpload}>
-            <input type="text" placeholder="Title" value={title}
-                   onChange={(e) => setTitle(e.target.value)} required />
-            <select value={sensitivity} onChange={(e) => setSensitivity(e.target.value)}>
-              {SENSITIVITY.map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-            <input className="full" type="text" placeholder="Description (optional)"
-                   value={description} onChange={(e) => setDescription(e.target.value)} />
-            <input className="full" key={fileKey} type="file"
-                   onChange={(e) => setFile(e.target.files[0] || null)} required />
+          <form className="form-grid" onSubmit={handleUpload}>
+            <div className="field">
+              <label htmlFor="d-title">Title</label>
+              <input id="d-title" className="input" type="text" value={title}
+                     onChange={(e) => setTitle(e.target.value)} required />
+            </div>
+            <div className="field">
+              <label htmlFor="d-level">Sensitivity</label>
+              <select id="d-level" className="input" value={sensitivity}
+                      onChange={(e) => setSensitivity(e.target.value)}>
+                {LEVELS.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field span-2">
+              <label htmlFor="d-desc">Description (optional)</label>
+              <input id="d-desc" className="input" type="text" value={description}
+                     onChange={(e) => setDescription(e.target.value)} />
+            </div>
+            <div className="field span-2">
+              <label htmlFor="d-file">File (PDF, DOCX, XLSX, TXT, PNG, JPG - up to 10 MB)</label>
+              <input id="d-file" key={fileKey} className="input file" type="file"
+                     onChange={(e) => setFile(e.target.files[0] || null)} required />
+            </div>
             {canShare && (
               <>
                 <label className="check">
@@ -117,45 +133,73 @@ export default function DocumentsPage({ user, onBack }) {
                          onChange={(e) => setShared(e.target.checked)} />
                   Share with external viewers
                 </label>
-                <input type="date" value={expiry} disabled={!shared}
-                       onChange={(e) => setExpiry(e.target.value)}
-                       title="Access ends on this date (optional)" />
+                <div className="field">
+                  <label htmlFor="d-expiry">External access ends (optional)</label>
+                  <input id="d-expiry" className="input" type="date" value={expiry}
+                         disabled={!shared} onChange={(e) => setExpiry(e.target.value)} />
+                </div>
               </>
             )}
-            <button className="login-btn full" type="submit" disabled={saving}>
-              {saving ? "UPLOADING..." : "UPLOAD DOCUMENT"}
-            </button>
+            <div className="form-actions span-2">
+              <button className="btn btn-primary" type="submit" disabled={saving}>
+                <Icon name="upload" size={16} /> {saving ? "Uploading..." : "Upload document"}
+              </button>
+            </div>
           </form>
-        )}
+        </section>
+      )}
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <h3 className="card-title">Documents</h3>
+            <p className="card-sub">{filtered.length} of {docs.length} shown</p>
+          </div>
+          <div className="toolbar">
+            <div className="search">
+              <Icon name="search" size={16} />
+              <input className="input" placeholder="Search documents" value={query}
+                     onChange={(e) => setQuery(e.target.value)} />
+            </div>
+            <select className="input" value={level} onChange={(e) => setLevel(e.target.value)}>
+              <option value="all">All levels</option>
+              {LEVELS.map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </div>
+        </div>
 
         <div className="table-wrap">
-          <table className="users-table">
+          <table className="table">
             <thead>
               <tr>
-                <th>Title</th><th>Level</th><th>Owner</th><th>External</th><th></th>
+                <th>Title</th><th>Level</th><th>Owner</th><th>External</th><th>Uploaded</th><th></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="5">Loading...</td></tr>
-              ) : docs.length === 0 ? (
-                <tr><td colSpan="5">No documents available for your role.</td></tr>
+                <tr><td colSpan="6" className="cell-sub">Loading...</td></tr>
+              ) : filtered.length === 0 ? (
+                <tr><td colSpan="6" className="cell-sub">No documents available for your role.</td></tr>
               ) : (
-                docs.map((d) => (
+                filtered.map((d) => (
                   <tr key={d.id}>
-                    <td>{d.title}</td>
-                    <td><span className="badge">{LABEL[d.sensitivity]}</span></td>
+                    <td>
+                      <div className="cell-main">{d.title}</div>
+                      {d.description && <div className="cell-sub">{d.description}</div>}
+                    </td>
+                    <td><LevelBadge level={d.sensitivity} /></td>
                     <td>{d.owner}</td>
                     <td>
                       {d.shared_externally
-                        ? (d.external_expires_at
-                            ? `Until ${new Date(d.external_expires_at).toLocaleDateString()}`
-                            : "Yes")
+                        ? (d.external_expires_at ? "Until " + formatDate(d.external_expires_at) : "Yes")
                         : "No"}
                     </td>
+                    <td className="mono">{formatDate(d.created_at)}</td>
                     <td>
-                      <button className="link-btn" onClick={() => handleDownload(d)}>
-                        Download
+                      <button className="btn btn-ghost btn-sm" onClick={() => handleDownload(d)}>
+                        <Icon name="download" size={15} /> Download
                       </button>
                     </td>
                   </tr>
@@ -164,7 +208,7 @@ export default function DocumentsPage({ user, onBack }) {
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+      </section>
+    </>
   );
 }

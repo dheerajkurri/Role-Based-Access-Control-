@@ -1,12 +1,28 @@
+import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
-SECRET_KEY = "replace-this-with-your-own-key"
 
-DEBUG = True
+def env_list(name, default=""):
+    return [v.strip() for v in os.environ.get(name, default).split(",") if v.strip()]
 
-ALLOWED_HOSTS = []
+
+def env_bool(name, default="False"):
+    return os.environ.get(name, default).strip().lower() == "true"
+
+
+# ---------- Secrets and mode (read from server/.env, never from the code) ----------
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    raise RuntimeError("DJANGO_SECRET_KEY is missing. Add it to server/.env")
+
+DEBUG = env_bool("DJANGO_DEBUG")
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
+CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", "http://localhost:5173")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -56,7 +72,8 @@ DATABASES = {
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+     "OPTIONS": {"min_length": 10}},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
@@ -67,10 +84,8 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
-
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# ---- RBAC project settings ----
 AUTH_USER_MODEL = "accounts.User"
 
 PASSWORD_HASHERS = [
@@ -78,11 +93,32 @@ PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.PBKDF2PasswordHasher",
 ]
 
-LOGIN_URL = "login"
-LOGOUT_REDIRECT_URL = "login"
-CSRF_TRUSTED_ORIGINS = ["http://localhost:5173"]
+# Uploaded files are never served directly, only through the download endpoint
 MEDIA_ROOT = BASE_DIR / "media"
-# Context rules: extra checks on top of the role check
+
+# ---------- Sessions and cookies ----------
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_AGE = 30 * 60          # sign out after 30 minutes of inactivity
+SESSION_SAVE_EVERY_REQUEST = True     # every request restarts the 30 minutes
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+
+# ---------- Response headers ----------
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+SECURE_REFERRER_POLICY = "same-origin"
+
+# ---------- HTTPS (set DJANGO_HTTPS=True when the site is served over HTTPS) ----------
+HTTPS = env_bool("DJANGO_HTTPS")
+SESSION_COOKIE_SECURE = HTTPS
+CSRF_COOKIE_SECURE = HTTPS
+SECURE_SSL_REDIRECT = HTTPS
+SECURE_HSTS_SECONDS = 31536000 if HTTPS else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS
+SECURE_HSTS_PRELOAD = HTTPS
+
+# ---------- Context rules: extra checks on top of the role check ----------
 POLICY_TIMEZONE = "Asia/Kolkata"
 CONTEXT_POLICY = {
     "restricted": {"hours": (9, 18), "allowed_ips": ["127.0.0.1", "::1"]},

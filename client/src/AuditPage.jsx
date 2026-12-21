@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { COMPANY } from "./config";
+import { formatTime } from "./config";
+import { Icon } from "./icons";
+import { Notice, ResultBadge } from "./ui";
 import "./Login.css";
 
-export default function AuditPage({ onBack }) {
+export default function AuditPage() {
   const [entries, setEntries] = useState([]);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [check, setCheck] = useState(null);
   const [verifying, setVerifying] = useState(false);
+  const [onlyIssues, setOnlyIssues] = useState(false);
 
   async function load() {
     try {
@@ -39,68 +42,75 @@ export default function AuditPage({ onBack }) {
     }
   }
 
-  const good = (r) => r === "success" || r === "allowed";
+  const shown = onlyIssues
+    ? entries.filter((e) => e.result === "denied" || e.result === "failed")
+    : entries;
 
   return (
-    <div className="login-page">
-      <div className="wide-card">
-        <div className="top-row">
+    <>
+      {error && <Notice kind="error">{error}</Notice>}
+      {check && check.ok && (
+        <Notice kind="success">
+          Chain intact: {check.checked} entries checked, no tampering found.
+        </Notice>
+      )}
+      {check && !check.ok && (
+        <Notice kind="error">
+          Tampering detected at entry #{check.broken_at_id}. Entries before it are valid.
+        </Notice>
+      )}
+
+      <section className="card">
+        <div className="card-head">
           <div>
-            <p className="company">{COMPANY}</p>
-            <h1>Audit Log</h1>
+            <h3 className="card-title">Activity log</h3>
+            <p className="card-sub">
+              {total} entries in total, newest 100 shown. Each entry carries the hash of the previous one.
+            </p>
           </div>
-          <button className="btn-small" onClick={onBack}>Back</button>
+          <div className="toolbar">
+            <label className="check">
+              <input type="checkbox" checked={onlyIssues}
+                     onChange={(e) => setOnlyIssues(e.target.checked)} />
+              Only denied or failed
+            </label>
+            <button className="btn btn-ghost btn-sm" onClick={handleVerify} disabled={verifying}>
+              <Icon name="shield" size={16} /> {verifying ? "Checking..." : "Verify integrity"}
+            </button>
+          </div>
         </div>
-
-        {error && <div className="error-box">{error}</div>}
-
-        <div className="verify-row">
-          <button className="btn-outline" style={{ width: "auto", padding: "10px 18px" }}
-                  onClick={handleVerify} disabled={verifying}>
-            {verifying ? "CHECKING..." : "VERIFY LOG INTEGRITY"}
-          </button>
-          <span className="hash">{total} entries in total, newest 100 shown</span>
-        </div>
-
-        {check && check.ok && (
-          <div className="success-box">
-            Chain intact: {check.checked} entries checked, no tampering found.
-          </div>
-        )}
-        {check && !check.ok && (
-          <div className="error-box">
-            Tampering detected at entry #{check.broken_at_id}. Entries before it are valid.
-          </div>
-        )}
 
         <div className="table-wrap">
-          <table className="users-table">
+          <table className="table">
             <thead>
               <tr>
                 <th>#</th><th>Time</th><th>User</th><th>Action</th>
-                <th>Target</th><th>Result</th><th>Hash</th>
+                <th>Target</th><th>Result</th><th>IP</th><th>Hash</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="7">Loading...</td></tr>
-              ) : entries.map((e) => (
-                <tr key={e.id}>
-                  <td>{e.id}</td>
-                  <td>{new Date(e.timestamp).toLocaleString()}</td>
-                  <td>{e.user_email || "-"}</td>
-                  <td>{e.action}</td>
-                  <td>{e.target || "-"}</td>
-                  <td>
-                    <span className={"badge " + (good(e.result) ? "ok" : "bad")}>{e.result}</span>
-                  </td>
-                  <td className="hash">{e.entry_hash.slice(0, 8)}</td>
-                </tr>
-              ))}
+                <tr><td colSpan="8" className="cell-sub">Loading...</td></tr>
+              ) : shown.length === 0 ? (
+                <tr><td colSpan="8" className="cell-sub">No entries to show.</td></tr>
+              ) : (
+                shown.map((e) => (
+                  <tr key={e.id}>
+                    <td className="mono">{e.id}</td>
+                    <td className="mono">{formatTime(e.timestamp)}</td>
+                    <td>{e.user_email || "-"}</td>
+                    <td>{e.action}</td>
+                    <td className="cell-sub">{e.target || "-"}</td>
+                    <td><ResultBadge result={e.result} /></td>
+                    <td className="mono">{e.ip_address || "-"}</td>
+                    <td className="mono">{e.entry_hash.slice(0, 8)}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
+      </section>
+    </>
   );
 }

@@ -12,16 +12,28 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from .access import roles_required
 from .audit import log_event
+from .throttle import clear_failures, is_blocked, register_failure
 
 User = get_user_model()
 VALID_ROLES = [value for value, _label in User.ROLE_CHOICES]
 
-MAX_FAILED_ATTEMPTS = 5
+MAX_FAILED_ATTEMPTS = 5       # wrong passwords before one account locks
 LOCK_MINUTES = 15
+IP_FAILURE_LIMIT = 15         # failed logins from one address before it is blocked
+IP_WINDOW_SECONDS = 10 * 60
 
 
 def _user_json(user):
     return {"email": user.email, "role": user.role}
+
+
+def _json_body(request):
+    """Parse the body as a JSON object, or return None if it is anything else."""
+    try:
+        data = json.loads(request.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 @ensure_csrf_cookie
@@ -31,13 +43,21 @@ def csrf(request):
 
 @require_POST
 def login_api(request):
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
+    if is_blocked(request, "login", IP_FAILURE_LIMIT):
+        log_event(request, "", "login", "too many attempts from this address", "denied")
+        return JsonResponse(
+            {"error": "Too many attempts. Try again in a few minutes."}, status=429)
+
+    data = _json_body(request)
+    if data is None:
         return JsonResponse({"error": "Invalid request"}, status=400)
 
-    email = (data.get("email") or "").strip().lower()
-    password = data.get("password") or ""
+    email = str(data.get("email") or "").strip().lower()
+    password = str(data.get("password") or "")
+    if len(email) > 254 or len(password) > 256:
+        register_failure(request, "login", IP_WINDOW_SECONDS)
+        return JsonResponse({"error": "Incorrect email or password"}, status=401)
+
     account = User.objects.filter(email__iexact=email).first()
 
     # Locked accounts are refused before the password is even checked
@@ -51,6 +71,7 @@ def login_api(request):
                         password=password)
 
     if user is None:
+        register_failure(request, "login", IP_WINDOW_SECONDS)
         if account:
             account.failed_attempts += 1
             if account.failed_attempts >= MAX_FAILED_ATTEMPTS:
@@ -62,10 +83,11 @@ def login_api(request):
         log_event(request, email, "login", "wrong credentials", "failed")
         return JsonResponse({"error": "Incorrect email or password"}, status=401)
 
+    clear_failures(request, "login")
     user.failed_attempts = 0
     user.locked_until = None
     user.save(update_fields=["failed_attempts", "locked_until"])
-    login(request, user)
+    login(request, user)  # Django starts a fresh session here
     log_event(request, user.email, "login", "", "success")
     return JsonResponse(_user_json(user))
 
@@ -94,14 +116,13 @@ def users_api(request):
             for u in users
         ]})
 
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
+    data = _json_body(request)
+    if data is None:
         return JsonResponse({"error": "Invalid request"}, status=400)
 
-    email = (data.get("email") or "").strip().lower()
+    email = str(data.get("email") or "").strip().lower()
     role = data.get("role")
-    password = data.get("password") or ""
+    password = str(data.get("password") or "")
 
     try:
         validate_email(email)
