@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 
 DEPARTMENTS = ["Finance", "HR", "IT", "Operations", "Sales", "Legal"]
@@ -70,6 +71,15 @@ class User(AbstractUser):
     REQUIRED_FIELDS = []
 
     objects = UserManager()
+
+    def _get_session_auth_hash(self, secret=None):
+        """Django compares this with the value saved at login. It includes the server start,
+        so a login from before a restart is no longer valid."""
+        value = super()._get_session_auth_hash(secret=secret)
+        if not settings.SERVER_START:
+            return value
+        return salted_hmac("accounts.server-start", value + settings.SERVER_START,
+                           secret=secret, algorithm="sha256").hexdigest()
 
     def is_locked(self):
         return self.locked_until is not None and self.locked_until > timezone.now()

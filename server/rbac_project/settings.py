@@ -1,4 +1,6 @@
 import os
+import secrets
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -113,6 +115,12 @@ CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_AGE = 30 * 60          # sign out after 30 minutes of inactivity
 SESSION_SAVE_EVERY_REQUEST = True     # every request restarts the 30 minutes
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+
+# Starting the server again signs everyone out. The value is made once per "runserver" and
+# passed on to its reloader, so saving a code file does not sign anyone out.
+if "runserver" in sys.argv:
+    os.environ.setdefault("PORTAL_START", secrets.token_hex(16))
+SERVER_START = os.environ.get("PORTAL_START", "")
 
 # ---------- Response headers ----------
 SECURE_CONTENT_TYPE_NOSNIFF = True

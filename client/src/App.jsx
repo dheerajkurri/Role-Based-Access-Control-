@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Login from "./Login";
 import Dashboard from "./Dashboard";
+import { currentUser, markTab } from "./tabs";
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -8,12 +9,16 @@ export default function App() {
 
   // Skip the login page if there is already a valid session
   useEffect(() => {
-    fetch("/api/me/", { credentials: "include" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => setUser(data))
+    currentUser()
+      .then(setUser)
       .catch(() => setUser(null))
       .finally(() => setChecking(false));
   }, []);
+
+  // Remember that this tab is signed in (see tabs.js)
+  useEffect(() => {
+    if (!checking) markTab(Boolean(user));
+  }, [user, checking]);
 
   // Back to the login page when the server ends the session
   useEffect(() => {
