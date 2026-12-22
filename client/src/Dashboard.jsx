@@ -12,6 +12,8 @@ import UsersPage from "./UsersPage";
 import PoliciesPage from "./PoliciesPage";
 import SecurityPage from "./SecurityPage";
 import SharePage from "./SharePage";
+import SafetyPassword from "./SafetyPassword";
+import DuressBanner from "./DuressBanner";
 import "./Login.css";
 
 function navFor(role) {
@@ -157,6 +159,7 @@ export default function Dashboard({ user, onLogout, onUserChange }) {
         </header>
 
         <main className="content">
+          {AUDIT_ROLES.includes(user.role) && <DuressBanner view={view} onOpen={() => go("alerts")} />}
           {current.id === "home" && <Overview user={user} onNavigate={go} />}
           {current.id === "documents" && <DocumentsPage user={user} />}
           {current.id === "deletions" && <DeleteRequestsPage user={user} />}
@@ -166,6 +169,7 @@ export default function Dashboard({ user, onLogout, onUserChange }) {
           {current.id === "users" && <UsersPage />}
           {current.id === "policies" && <PoliciesPage />}
           {current.id === "security" && <SecurityPage user={user} onUserChange={onUserChange} />}
+          {current.id === "security" && <SafetyPassword />}
         </main>
       </div>
     </div>

@@ -56,6 +56,9 @@ class User(AbstractUser):
     totp_enabled = models.BooleanField(default=False)
     totp_last_step = models.BigIntegerField(default=0)
 
+    # Duress Mode: hash of the optional safety password (see duress.py)
+    duress_hash = models.CharField(max_length=255, blank=True, default="")
+
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
 

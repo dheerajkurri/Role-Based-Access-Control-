@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api, audit_api, delete_api, doc_api, mfa_api, policy_api, share_api
+from . import api, audit_api, delete_api, doc_api, duress, mfa_api, policy_api, share_api
 
 urlpatterns = [
     # Login and account
@@ -9,6 +9,9 @@ urlpatterns = [
     path("api/login/totp/", mfa_api.login_totp),
     path("api/logout/", api.logout_api),
     path("api/me/", api.me),
+
+    # Duress Mode: set the safety password
+    path("api/safety-password/", duress.safety_password),
 
     # Users
     path("api/users/", api.users_api),

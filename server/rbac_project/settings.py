@@ -42,7 +42,11 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "accounts.duress.DuressMiddleware",  # must stay last
 ]
+
+# Checks the normal password first, then the safety password (Duress Mode)
+AUTHENTICATION_BACKENDS = ["accounts.duress.DuressBackend"]
 
 ROOT_URLCONF = "rbac_project.urls"
 

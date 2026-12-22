@@ -33,6 +33,7 @@ def compute_alerts():
     tz = ZoneInfo(getattr(settings, "POLICY_TIMEZONE", "UTC"))
 
     denied, downloads, found = defaultdict(list), defaultdict(list), []
+    duress = {}  # user -> their latest forced login
 
     for e in entries:
         user = e.user_email or "(unknown)"
@@ -40,6 +41,12 @@ def compute_alerts():
             denied[user].append(e.timestamp)
         if e.action == "document_download" and e.result == "allowed":
             downloads[user].append(e.timestamp)
+        if e.action == "duress_login":
+            duress[user] = {"severity": "high", "rule": "Duress login", "user_email": user,
+                            "ip": e.ip_address or "unknown", "actions": 0, "at": e.timestamp}
+        if e.action == "duress_activity" and user in duress:
+            duress[user]["actions"] += 1
+            duress[user]["at"] = e.timestamp
         if e.action == "account_locked":
             found.append((e.timestamp, {
                 "severity": "high", "rule": "Account locked",
@@ -52,6 +59,13 @@ def compute_alerts():
                     "severity": "medium", "rule": "Login at an unusual hour",
                     "user_email": user, "detail": f"at {local.strftime('%H:%M')}",
                     "last_seen": e.timestamp.isoformat()}))
+
+    for info in duress.values():
+        at, ip, actions = info.pop("at"), info.pop("ip"), info.pop("actions")
+        found.append((at, {
+            **info, "last_seen": at.isoformat(),
+            "detail": f"Safety password used from {ip}. "
+                      f"{actions} request(s) answered with decoys."}))
 
     for user, times in denied.items():
         count, last = _max_burst(times)
