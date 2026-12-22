@@ -7,9 +7,10 @@ from django.http import FileResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_GET, require_POST
 
+from .abac import _ip_allowed
 from .access import roles_required
 from .audit import log_event
-from .models import Document, DocumentShare, ShareEdit, User
+from .models import Document, DocumentShare, Policy, ShareEdit, User
 
 ALL_ROLES = ("admin", "manager", "employee", "auditor", "external")
 LEVELS = ("public", "internal", "confidential", "restricted")
@@ -74,7 +75,8 @@ def shares(request):
         items = (DocumentShare.objects.select_related("document")
                  .prefetch_related("edits").order_by("-id"))
         if not is_admin:
-            items = items.filter(email__iexact=request.user.email)
+            items = items.filter(email__iexact=request.user.email,
+                                 expires_at__gt=timezone.now())
         docs = [{"id": d.pk, "title": d.title} for d in Document.objects.all()] if is_admin else []
         return JsonResponse({"shares": [as_json(s) for s in items],
                              "documents": docs, "my_ip": client_ip(request)})
@@ -115,11 +117,27 @@ def shares(request):
                                       owner=request.user, file=upload)
         log_event(request, request.user.email, "document_upload", f"doc {doc.pk}", "success")
 
+    # The newest link decides: older links for the same person and document stop working
+    DocumentShare.objects.filter(document=doc, email__iexact=user.email,
+                                 expires_at__gt=timezone.now()).update(expires_at=timezone.now())
+
     share = DocumentShare.objects.create(
         document=doc, email=user.email, allowed_ip=ip, permission=permission,
         expires_at=timezone.now() + timedelta(hours=hours))
     log_event(request, request.user.email, "share_create", f"doc {doc.pk} to {user.email}", "success")
     return JsonResponse(as_json(share), status=201)
+
+
+def policy_ip_problem(user, doc, ip):
+    """IP limits from the Policies page also apply to share links, in Read and Edit mode."""
+    for p in Policy.objects.filter(enabled=True):
+        if p.roles and user.role not in p.roles:
+            continue
+        if p.levels and doc.sensitivity not in p.levels:
+            continue
+        if p.allowed_ips and not _ip_allowed(ip, p.allowed_ips):
+            return f"Access denied: IP {ip} is not allowed (policy: {p.name})"
+    return None
 
 
 def checked_share(request, token, action="read"):
@@ -130,6 +148,7 @@ def checked_share(request, token, action="read"):
     # admin may always read, to review edited files
     if action == "read" and request.user.role == "admin":
         reason = None
+    reason = reason or policy_ip_problem(request.user, share.document, client_ip(request))
     log_event(request, request.user.email, f"share_{action}", f"doc {share.document_id}",
               "denied" if reason else "success")
     return share, error(reason, 403) if reason else None

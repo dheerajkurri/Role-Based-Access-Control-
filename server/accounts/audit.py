@@ -1,4 +1,5 @@
 import hashlib
+import ipaddress
 from datetime import timezone as dt_timezone
 
 from django.db import transaction
@@ -9,8 +10,26 @@ from .models import AuditLog
 GENESIS_HASH = "0" * 64
 
 
+def _clean_ip(value):
+    """One standard form for each address, or None if it is not a valid IP."""
+    try:
+        ip = ipaddress.ip_address((value or "").strip())
+    except ValueError:
+        return None
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return "127.0.0.1" if ip.is_loopback else str(ip)
+
+
 def get_ip(request):
-    return request.META.get("REMOTE_ADDR") if request is not None else None
+    """The visitor's real address. The React dev server passes it on in X-Forwarded-For,
+    and that header is trusted only when the request comes from this same computer."""
+    if request is None:
+        return None
+    ip = _clean_ip(request.META.get("REMOTE_ADDR"))
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR")
+    if ip == "127.0.0.1" and forwarded:
+        ip = _clean_ip(forwarded.split(",")[-1])
+    return ip
 
 
 def _compute_hash(timestamp, user_email, action, target, result, ip, prev_hash):

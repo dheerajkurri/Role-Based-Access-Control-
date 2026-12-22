@@ -33,7 +33,8 @@ export default function SharePage({ user, onEdits }) {
     call("/api/shares/")
       .then((d) => {
         setShares(d.shares); setDocs(d.documents); setMyIp(d.my_ip);
-        onEdits?.(d.shares.filter((s) => s.unseen).length);
+        // The "new edit" badge is only for the admin
+        if (isAdmin) onEdits?.(d.shares.filter((s) => s.unseen).length);
       })
       .catch(fail);
 
@@ -78,7 +79,8 @@ export default function SharePage({ user, onEdits }) {
     input.value = "";
   }
 
-  const visible = linkToken && !isAdmin ? shares.filter((s) => s.token === linkToken) : shares;
+  const fromLink = shares.filter((s) => s.token === linkToken);
+  const visible = !isAdmin && fromLink.length > 0 ? fromLink : shares;
   const unseen = shares.filter((s) => s.unseen);
 
   const openButton = (token, label) => (
@@ -182,7 +184,7 @@ export default function SharePage({ user, onEdits }) {
                   </td>
                   <td>{s.email}</td>
                   <td className="mono">{s.allowed_ip}</td>
-                  <td>{s.permission === "edit" ? "Edit" : "Read"}</td>
+                  <td>{s.permission === "edit" ? "Edit" : "Read only"}</td>
                   <td className="mono">{new Date(s.expires_at).toLocaleString()}</td>
                   <td>
                     <div style={ROW}>

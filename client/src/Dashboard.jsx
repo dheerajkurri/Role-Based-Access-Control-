@@ -111,7 +111,7 @@ export default function Dashboard({ user, onLogout, onUserChange }) {
                     className={"nav-item" + (current.id === item.id ? " active" : "")}>
               <Icon name={item.icon} /> {item.label}
               {item.id === "deletions" && user.role === "admin" && <DeleteBadge view={view} />}
-              {item.id === "shares" && edits > 0 && (
+              {item.id === "shares" && user.role === "admin" && edits > 0 && (
                 <span className="badge bad" style={{ marginLeft: "auto" }}>{edits} new</span>
               )}
             </button>

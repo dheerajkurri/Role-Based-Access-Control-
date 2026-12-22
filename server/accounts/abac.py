@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.utils import timezone
 
+from .audit import get_ip
 from .models import Policy
 
 LEVEL_RANK = {"public": 0, "internal": 1, "confidential": 2, "restricted": 3}
@@ -63,25 +64,31 @@ def _ip_allowed(ip, allowed):
     return False
 
 
-def _unmet_condition(policy, user, doc, hour, ip, check_env):
-    """The first condition that fails, as a short reason, or None if all are met."""
+def _unmet_attribute(policy, user, doc):
+    """Clearance and department. Returns a short reason, or None if both are fine."""
     if policy.require_clearance and \
             LEVEL_RANK[effective_clearance(user)] < LEVEL_RANK[doc.sensitivity]:
         return "your clearance is below this document's level"
     if policy.require_same_department and doc.department and user.department != doc.department:
         return f"restricted to the {doc.department} department"
-    if check_env:
-        if policy.hours_start is not None and policy.hours_end is not None \
-                and not (policy.hours_start <= hour < policy.hours_end):
-            return f"outside allowed hours ({policy.hours_start}:00 to {policy.hours_end}:00)"
-        if policy.allowed_ips and not _ip_allowed(ip, policy.allowed_ips):
-            return f"IP {ip} is not allowed"
+    return None
+
+
+def _unmet_environment(policy, hour, ip):
+    """Hours and IP address. Returns a short reason, or None if both are fine."""
+    if policy.hours_start is not None and policy.hours_end is not None \
+            and not (policy.hours_start <= hour < policy.hours_end):
+        return f"outside allowed hours ({policy.hours_start}:00 to {policy.hours_end}:00)"
+    if policy.allowed_ips and not _ip_allowed(ip, policy.allowed_ips):
+        return f"IP {ip} is not allowed"
     return None
 
 
 def decide(user, doc, request, policies=None, check_env=True):
     """Attribute-based decision. Returns (allowed, message).
-    Default deny: some enabled policy must match and have all its conditions met.
+    Default deny: some enabled policy must match this user and document.
+    Hours and IP limits are strict: if ANY matching policy has a limit that is not met,
+    access is refused, even when another policy would allow it.
     check_env=False ignores the time and IP conditions (used to decide what a user may list)."""
     if user.role not in DOC_ROLES:
         return False, "your role cannot open documents"
@@ -101,19 +108,26 @@ def decide(user, doc, request, policies=None, check_env=True):
     hour, ip = None, ""
     if check_env:
         hour = datetime.now(ZoneInfo(settings.POLICY_TIMEZONE)).hour
-        ip = request.META.get("REMOTE_ADDR", "") if request is not None else ""
+        ip = get_ip(request) or "unknown"
 
-    unmet = []
+    allowed_by, unmet = None, []
     for p in policies:
         if p.roles and user.role not in p.roles:
             continue
         if p.levels and doc.sensitivity not in p.levels:
             continue
-        reason = _unmet_condition(p, user, doc, hour, ip, check_env)
-        if reason is None:
-            return True, f"policy: {p.name}"
-        unmet.append(reason)
+        reason = _unmet_attribute(p, user, doc)
+        if reason:
+            unmet.append(reason)
+            continue
+        if check_env:
+            reason = _unmet_environment(p, hour, ip)
+            if reason:
+                return False, f"{reason} (policy: {p.name})"
+        allowed_by = allowed_by or p
 
+    if allowed_by:
+        return True, f"policy: {allowed_by.name}"
     return False, unmet[0] if unmet else "no policy allows this access"
 
 
