@@ -14,6 +14,7 @@ import SecurityPage from "./SecurityPage";
 import SharePage from "./SharePage";
 import SafetyPassword from "./SafetyPassword";
 import DuressBanner from "./DuressBanner";
+import GhostPage from "./GhostPage";
 import "./Login.css";
 
 function navFor(role) {
@@ -24,6 +25,7 @@ function navFor(role) {
   if (AUDIT_ROLES.includes(role)) {
     items.push({ id: "audit", label: "Audit Log", icon: "activity" });
     items.push({ id: "alerts", label: "Alerts", icon: "bell" });
+    items.push({ id: "ghost", label: "Ghost Mode", icon: "eye" });
   }
   if (role === "admin") {
     items.push({ id: "users", label: "Users", icon: "users" });
@@ -159,13 +161,14 @@ export default function Dashboard({ user, onLogout, onUserChange }) {
         </header>
 
         <main className="content">
-          {AUDIT_ROLES.includes(user.role) && <DuressBanner view={view} onOpen={() => go("alerts")} />}
+          {AUDIT_ROLES.includes(user.role) && <DuressBanner view={view} onOpen={go} />}
           {current.id === "home" && <Overview user={user} onNavigate={go} />}
           {current.id === "documents" && <DocumentsPage user={user} />}
           {current.id === "deletions" && <DeleteRequestsPage user={user} />}
           {current.id === "shares" && <SharePage user={user} onEdits={setEdits} />}
           {current.id === "audit" && <AuditPage />}
           {current.id === "alerts" && <AlertsPage />}
+          {current.id === "ghost" && <GhostPage user={user} />}
           {current.id === "users" && <UsersPage />}
           {current.id === "policies" && <PoliciesPage />}
           {current.id === "security" && <SecurityPage user={user} onUserChange={onUserChange} />}

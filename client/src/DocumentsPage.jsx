@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { api, apiUpload, downloadFile } from "./api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, apiUpload } from "./api";
 import { DEPARTMENTS, LEVELS, formatDate } from "./config";
 import { Icon } from "./icons";
 import DeleteButton from "./DeleteButton";
+import { useFileViewer } from "./FileViewer";
 import { useDeletions } from "./deletions";
 import { LevelBadge, Notice } from "./ui";
 import "./Login.css";
@@ -75,14 +76,16 @@ export default function DocumentsPage({ user }) {
     }
   }
 
-  async function handleDownload(d) {
+  const showError = useCallback((err) => setError(err.message), []);
+  const { openFile, viewer } = useFileViewer({ onError: showError, onSaved: loadDocs });
+
+  function handleOpen(d) {
     setError("");
     setMessage("");
-    try {
-      await downloadFile(`/api/documents/${d.id}/download/`, d.filename);
-    } catch (err) {
-      setError(err.message);
-    }
+    // The admin can edit everything, other people only what they uploaded
+    const canEdit = user.role === "admin" || d.owner === user.email;
+    openFile({ title: d.title, filename: d.filename, fileUrl: `/api/documents/${d.id}/download/`,
+               updateUrl: canEdit ? `/api/documents/${d.id}/update/` : "" });
   }
 
   const filtered = useMemo(() => {
@@ -96,6 +99,7 @@ export default function DocumentsPage({ user }) {
 
   return (
     <>
+      {viewer}
       {error && <Notice kind="error">{error}</Notice>}
       {message && <Notice kind="success">{message}</Notice>}
 
@@ -217,8 +221,8 @@ export default function DocumentsPage({ user }) {
                     <td className="mono">{formatDate(d.created_at)}</td>
                     <td>
                       <div className="row-actions">
-                        <button className="btn btn-ghost btn-sm" onClick={() => handleDownload(d)}>
-                          <Icon name="download" size={15} /> Download
+                        <button className="btn btn-ghost btn-sm" onClick={() => handleOpen(d)}>
+                          <Icon name="eye" size={15} /> Open
                         </button>
                         <DeleteButton user={user} doc={d} requests={deleteRequests}
                                       onDone={(text) => { setError(""); setMessage(text); loadDocs(); }} />

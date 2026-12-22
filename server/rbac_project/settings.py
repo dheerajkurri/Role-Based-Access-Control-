@@ -42,7 +42,9 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    "accounts.duress.DuressMiddleware",  # must stay last
+    "accounts.edit_api.InAppOnlyMiddleware",
+    "accounts.duress.DuressMiddleware",  # these two must stay last, in this order
+    "accounts.ghost.GhostMiddleware",
 ]
 
 # Checks the normal password first, then the safety password (Duress Mode)

@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getCookie } from "./api";
+import { useFileViewer } from "./FileViewer";
 import { Notice } from "./ui";
 
 async function call(url, options = {}) {
@@ -28,7 +29,7 @@ export default function SharePage({ user, onEdits }) {
   const [file, setFile] = useState(null);
   const [fileKey, setFileKey] = useState(0);
 
-  const fail = (e) => setMessage({ kind: "error", text: e.message });
+  const fail = useCallback((e) => setMessage({ kind: "error", text: e.message }), []);
   const load = () =>
     call("/api/shares/")
       .then((d) => {
@@ -45,7 +46,6 @@ export default function SharePage({ user, onEdits }) {
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   const linkFor = (token) => `${window.location.origin}/?share=${token}`;
-  const fileUrl = (token) => `/api/shares/${token}/file/`;
 
   async function create(e) {
     e.preventDefault();
@@ -66,31 +66,29 @@ export default function SharePage({ user, onEdits }) {
     catch (err) { fail(err); }
   }
 
-  async function upload(token, input) {
-    const newFile = input.files[0];
-    if (!newFile) return;
-    const body = new FormData();
-    body.append("file", newFile);
-    try {
-      await call(`/api/shares/${token}/update/`, { method: "POST", body });
-      setMessage({ kind: "success", text: "Edited file sent to the admin" });
-      load();
-    } catch (err) { fail(err); }
-    input.value = "";
-  }
-
   const fromLink = shares.filter((s) => s.token === linkToken);
   const visible = !isAdmin && fromLink.length > 0 ? fromLink : shares;
   const unseen = shares.filter((s) => s.unseen);
 
-  const openButton = (token, label) => (
-    <a className="btn btn-ghost btn-sm" style={{ textDecoration: "none" }}
-       href={fileUrl(token)} target="_blank" rel="noreferrer"
-       onClick={() => setTimeout(load, 1500)}>{label}</a>
-  );
+  const { openFile, viewer } = useFileViewer({
+    onError: fail,
+    onSaved: () => {
+      setMessage({ kind: "success", text: isAdmin ? "File saved" : "Edited file sent to the admin" });
+      load();
+    },
+  });
+
+  async function open(s) {
+    setMessage(null);
+    const canEdit = !isAdmin && s.permission === "edit";
+    await openFile({ title: s.title, filename: s.filename, fileUrl: `/api/shares/${s.token}/file/`,
+                     updateUrl: canEdit ? `/api/shares/${s.token}/update/` : "" });
+    if (isAdmin) load();      // opening an edited file clears the "New edit" badge
+  }
 
   return (
     <>
+      {viewer}
       {message && <Notice kind={message.kind}>{message.text}</Notice>}
       {isAdmin && unseen.map((s) => (
         <Notice key={s.token} kind="success">
@@ -152,7 +150,7 @@ export default function SharePage({ user, onEdits }) {
             <label>Permission</label>
             <select className="input" value={form.permission} onChange={set("permission")}>
               <option value="read">Read only</option>
-              <option value="edit">Edit (upload new version)</option>
+              <option value="edit">Edit</option>
             </select>
           </div>
           <div className="field">
@@ -188,17 +186,14 @@ export default function SharePage({ user, onEdits }) {
                   <td className="mono">{new Date(s.expires_at).toLocaleString()}</td>
                   <td>
                     <div style={ROW}>
-                      {openButton(s.token, s.edited_at && isAdmin ? "Open edited" : "Open")}
-                      {isAdmin ? (
+                      <button className="btn btn-ghost btn-sm" onClick={() => open(s)}>
+                        {s.edited_at && isAdmin ? "Open edited" : !isAdmin && s.permission === "edit" ? "Open and edit" : "Open"}
+                      </button>
+                      {isAdmin && (
                         <>
                           <input className="input" readOnly value={linkFor(s.token)} onFocus={(e) => e.target.select()} />
                           <button className="btn btn-ghost btn-sm" onClick={() => revoke(s.token)}>Revoke</button>
                         </>
-                      ) : s.permission === "edit" && (
-                        <label className="btn btn-ghost btn-sm">
-                          Choose file
-                          <input type="file" hidden onChange={(e) => upload(s.token, e.target)} />
-                        </label>
                       )}
                     </div>
                   </td>

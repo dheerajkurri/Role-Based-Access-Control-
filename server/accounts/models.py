@@ -59,6 +59,13 @@ class User(AbstractUser):
     # Duress Mode: hash of the optional safety password (see duress.py)
     duress_hash = models.CharField(max_length=255, blank=True, default="")
 
+    # Ghost Mode: set while this account is trapped in the fake portal (see ghost.py)
+    ghost_since = models.DateTimeField(null=True, blank=True)
+    is_decoy = models.BooleanField(default=False)  # a fake account that nobody uses (risk.py)
+
+    # Warnings this admin has already seen: {warning: logins} (see banner.py)
+    seen_warnings = models.JSONField(default=dict, blank=True)
+
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
 
@@ -77,6 +84,39 @@ class RecoveryCode(models.Model):
                              related_name="recovery_codes")
     code_hash = models.CharField(max_length=255)
     used_at = models.DateTimeField(null=True, blank=True)
+
+
+class KnownLogin(models.Model):
+    """A device or IP address this user normally logs in from (see risk.py)."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                             related_name="known_logins")
+    kind = models.CharField(max_length=6, choices=[("device", "Device"), ("ip", "IP")])
+    value = models.CharField(max_length=64)  # an IP address, or the hash of the device cookie
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "kind", "value"],
+                                               name="one_known_login")]
+
+
+class LoginRisk(models.Model):
+    """The risk score of one login, with the reasons for it."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                             related_name="login_risks")
+    score = models.PositiveIntegerField(default=0)
+    reasons = models.JSONField(default=list)
+    ip = models.CharField(max_length=45, blank=True)
+    device = models.CharField(max_length=64, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class GhostSettings(models.Model):
+    """One row: the normal work hours used by the risk score."""
+    start = models.PositiveSmallIntegerField(default=7)
+    end = models.PositiveSmallIntegerField(default=21)
+
+    @classmethod
+    def load(cls):
+        return cls.objects.get_or_create(pk=1)[0]
 
 
 class Policy(models.Model):
@@ -134,6 +174,7 @@ class Document(models.Model):
                               related_name="documents")
     shared_externally = models.BooleanField(default=False)
     external_expires_at = models.DateTimeField(null=True, blank=True)
+    is_trap = models.BooleanField(default=False)  # Ghost Mode trap file, never shown as one
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

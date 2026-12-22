@@ -73,7 +73,7 @@ class SecurityTests(TestCase):
         r = self.client.get(f"/api/documents/{self.restricted.id}/download/")
         self.assertEqual(r.status_code, 403)
         self.assertTrue(AuditLog.objects.filter(
-            user_email="employee@t.com", action="document_download",
+            user_email="employee@t.com", action="document_open",
             result="denied").exists())
 
     def test_missing_and_forbidden_documents_look_the_same(self):

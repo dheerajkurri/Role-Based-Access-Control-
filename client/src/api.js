@@ -38,18 +38,13 @@ export async function apiUpload(path, formData) {
   return data;
 }
 
-export async function downloadFile(path, filename) {
-  const res = await fetch(path, { credentials: "include" });
+// Loads a file so that it can be shown inside the portal. Nothing is saved on the computer.
+export async function fetchFile(path) {
+  const res = await fetch(path, { credentials: "include", cache: "no-store" });
   checkSession(res);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new Error(data.error || "Download failed");
+    throw new Error(data.error || "The file could not be opened");
   }
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
+  return res.blob();
 }

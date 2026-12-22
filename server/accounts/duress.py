@@ -175,6 +175,11 @@ def decoy_response(request):
             "totp_enabled": user.totp_enabled, "is_active": True}]}) if is_admin else denied
     if path == "/api/policies/":
         return JsonResponse({"policies": []}) if is_admin else denied
+    if path == "/api/ghost/":
+        return JsonResponse({"trapped": [], "traps": [], "logins": [], "accounts": [],
+                             "hours": {"start": 7, "end": 21}}) if reviewer else denied
+    if path == "/api/warnings/":
+        return JsonResponse({"warnings": []}) if reviewer else denied
     if path == "/api/alerts/":
         return JsonResponse({"alerts": []}) if reviewer else denied
     if path == "/api/audit/":

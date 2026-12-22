@@ -58,7 +58,8 @@ def file_problem(upload):
 def as_json(s):
     edits = list(s.edits.all())
     last = max(edits, key=lambda e: e.edited_at, default=None)
-    return {"token": s.token, "title": s.document.title, "email": s.email,
+    return {"token": s.token, "title": s.document.title,
+            "filename": os.path.basename(s.document.file.name), "email": s.email,
             "allowed_ip": s.allowed_ip, "permission": s.permission,
             "expires_at": s.expires_at.isoformat(),
             "edited_by": last.edited_by if last else None,
@@ -101,9 +102,6 @@ def shares(request):
 
     if permission not in ("read", "edit") or not 1 <= hours <= 720:
         return error("Choose Read or Edit, and 1 to 720 hours")
-    name = upload.name if upload else doc.file.name
-    if permission == "read" and extension(name) not in VIEWABLE:
-        return error("Word and Excel files can't be view-only in the browser. Share a PDF.")
 
     if upload:
         problem = file_problem(upload)
@@ -188,14 +186,10 @@ def share_update(request, token):
     share, denied = checked_share(request, token, "edit")
     if denied:
         return denied
-    upload = request.FILES.get("file")
-    doc = share.document
-    ext = extension(doc.file.name)
-    if not upload or extension(upload.name) != ext:
-        return error(f"Upload a {ext} file")
-    problem = file_problem(upload)
+    from .edit_api import save_new_version
+    problem = save_new_version(request, share.document_id)
     if problem:
-        return error(problem)
-    doc.file.save(upload.name, upload)
+        return problem
     ShareEdit.objects.create(share=share, edited_by=request.user.email)
-    return JsonResponse({"ok": True})
+    share.document.refresh_from_db()
+    return JsonResponse({"ok": True, "filename": os.path.basename(share.document.file.name)})

@@ -65,7 +65,7 @@ def documents_list_create(request):
     if request.method == "GET":
         policies = list(Policy.objects.filter(enabled=True))
         docs = Document.objects.select_related("owner").order_by("-created_at")
-        # Listing ignores the time and IP conditions; those are enforced on download
+        # Listing ignores the time and IP conditions; those are enforced when a file is opened
         visible = [_doc_json(d) for d in docs
                    if decide(request.user, d, request, policies, check_env=False)[0]]
         return JsonResponse({"documents": visible})
@@ -127,7 +127,7 @@ def document_download(request, doc_id):
 
     # A missing document and a forbidden one look the same, so IDs cannot be probed
     if doc is None:
-        log_event(request, request.user.email, "document_download",
+        log_event(request, request.user.email, "document_open",
                   f"id {doc_id} (not found)", "denied")
         return JsonResponse({"error": "Access denied"}, status=403)
 
@@ -137,14 +137,14 @@ def document_download(request, doc_id):
     # Static attributes first (role, department, clearance, level)
     static_ok, static_reason = decide(request.user, doc, request, policies, check_env=False)
     if not static_ok:
-        log_event(request, request.user.email, "document_download",
+        log_event(request, request.user.email, "document_open",
                   f"{target} ({static_reason})", "denied")
         return JsonResponse({"error": "Access denied"}, status=403)
 
     # Then the environment (hour and IP address)
     allowed, reason = decide(request.user, doc, request, policies)
     if not allowed:
-        log_event(request, request.user.email, "document_download",
+        log_event(request, request.user.email, "document_open",
                   f"{target} ({reason})", "denied")
         return JsonResponse({"error": f"Access denied: {reason}"}, status=403)
 
@@ -153,5 +153,5 @@ def document_download(request, doc_id):
     except FileNotFoundError:
         return JsonResponse({"error": "File is missing on the server"}, status=404)
 
-    log_event(request, request.user.email, "document_download", f"{target} ({reason})", "allowed")
+    log_event(request, request.user.email, "document_open", f"{target} ({reason})", "allowed")
     return FileResponse(handle, as_attachment=True, filename=os.path.basename(doc.file.name))

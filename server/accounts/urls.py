@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api, audit_api, delete_api, doc_api, duress, mfa_api, policy_api, share_api
+from . import api, audit_api, banner, delete_api, doc_api, duress, edit_api, ghost, mfa_api, policy_api, risk, share_api
 
 urlpatterns = [
     # Login and account
@@ -12,6 +12,17 @@ urlpatterns = [
 
     # Duress Mode: set the safety password
     path("api/safety-password/", duress.safety_password),
+
+    # Ghost Mode: trap files and trapped accounts
+    path("api/ghost/", ghost.ghost_overview),
+    path("api/ghost/<int:user_id>/release/", ghost.ghost_release),
+
+    # Ghost Mode: risk score of each login, work hours and fake accounts
+    path("api/ghost/logins/<int:risk_id>/move/", risk.login_decide, {"choice": "move"}),
+    path("api/ghost/logins/<int:risk_id>/safe/", risk.login_decide, {"choice": "safe"}),
+    path("api/ghost/hours/", risk.work_hours),
+    path("api/ghost/accounts/", risk.decoy_create),
+    path("api/ghost/accounts/<int:user_id>/", risk.decoy_delete),
 
     # Users
     path("api/users/", api.users_api),
@@ -31,6 +42,7 @@ urlpatterns = [
     # Documents
     path("api/documents/", doc_api.documents_list_create),
     path("api/documents/<int:doc_id>/download/", doc_api.document_download),
+    path("api/documents/<int:doc_id>/update/", edit_api.document_update),
 
     # Delete, with admin approval
     path("api/documents/<int:doc_id>/", delete_api.document_delete),
@@ -49,4 +61,5 @@ urlpatterns = [
     path("api/audit/", audit_api.audit_list),
     path("api/audit/verify/", audit_api.audit_verify),
     path("api/alerts/", audit_api.alerts_list),
+    path("api/warnings/", banner.warnings),
 ]
