@@ -1,185 +1,237 @@
-# Context-Aware Role-Based Access Control System
+# Context-Aware Access Control System
 
-A Django web application that controls who can access confidential documents. Users sign in through a single login page, and their role decides what they can see and do. On top of standard RBAC, the project adds context-aware rules, a tamper-evident audit log and anomaly detection.
+A secure document portal that decides who can open, share and delete company documents. Built with Django and React for **Myth Solution Pvt Ltd**.
 
-> **Status:** In active development as a 45-day project. Progress is tracked in the [roadmap](#roadmap).
+Normal role-based access control (RBAC) checks only a user's role. This project also checks department, clearance, time and network address. It adds two-factor login, a tamper-evident audit log, admin approval for deletions, and Duress Mode, which protects a user who is forced to log in.
 
----
+## Contents
 
-## Table of Contents
-
-- [Problem](#problem)
-- [Solution](#solution)
 - [Features](#features)
-- [Roles and Permissions](#roles-and-permissions)
-- [How It Works](#how-it-works)
-- [Tech Stack](#tech-stack)
-- [Project Structure](#project-structure)
-- [Getting Started](#getting-started)
-- [Security Notes](#security-notes)
-- [Roadmap](#roadmap)
-- [Limitations](#limitations)
+- [Roles and permissions](#roles-and-permissions)
+- [How it works](#how-it-works)
+- [Tech stack](#tech-stack)
+- [Project structure](#project-structure)
+- [Setup](#setup)
+- [Tests](#tests)
+- [Security controls](#security-controls)
+- [Limitations and future work](#limitations-and-future-work)
 - [Author](#author)
-
----
-
-## Problem
-
-- Employees are often given more access than their job needs, so one stolen account can expose a lot of data.
-- A plain role check cannot tell a normal access from a risky one, such as the same user opening payroll at 3 AM from an unknown network.
-- Ordinary logs can be edited or deleted by an insider, so there is no trustworthy record after an incident.
-- Misuse is usually discovered late, during a manual review.
-
-## Solution
-
-| Problem | How this project addresses it |
-|---|---|
-| Over-privileged users | Roles with only the permissions each job needs (least privilege) |
-| Static permissions | Context-aware rules: time, IP range and document sensitivity |
-| Untrustworthy logs | Hash-chained audit log; any edit or deletion is detectable |
-| Late detection | Isolation Forest model flags unusual access behavior |
-| Weak system security | Argon2 password hashing, two-factor login for admins, rate limiting, encrypted file storage |
 
 ## Features
 
-- Single login page with email and password; the user is sent to the dashboard for their role
-- Role-based access to pages and documents, enforced on the server for every request
-- Admin-managed accounts (no public sign-up)
-- Document sensitivity levels: Public, Internal, Confidential, Restricted
-- Context-aware access rules (working hours, allowed IP range)
-- Read-only **External Viewer** role that can see only documents explicitly shared externally, with an optional expiry date
-- Tamper-evident audit log using SHA-256 hash chaining, with an integrity check
-- Alerts for repeated denied attempts and anomalous behavior
-- Encrypted document storage
-- Admin dashboard for users, roles, logs and alerts
+**Access control**
+- Five roles, each with its own dashboard
+- Policies based on role, department, clearance, hours and IP address, with default deny
+- Four document levels: Public, Internal, Confidential and Restricted
+- Strict IP and hour limits: one failed limit refuses access, even if another policy allows it
 
-## Roles and Permissions
+**Login protection**
+- Two-factor login with an authenticator app, required for Admin and Auditor
+- Single-use recovery codes
+- Account lockout and rate limiting
+
+**Documents**
+- Upload with file type, size and content checks
+- Share links tied to one email, one IP address, a permission (Read only or Edit) and an expiry time
+- Delete with approval: only an admin can delete, and other document users send a request
+
+**Monitoring**
+- Audit log linked with SHA-256 hashes, so edited entries are detected
+- Alerts for repeated failures, heavy downloads, unusual login hours, locked accounts and forced logins
+
+**Duress Mode**
+- An optional second "safety password" for each user
+- It opens a normal-looking session that shows only sample documents
+- The admin and auditor see a warning, and every action is logged
+
+## Roles and permissions
 
 | Permission | Admin | Manager | Employee | Auditor | External Viewer |
 |---|:---:|:---:|:---:|:---:|:---:|
-| Manage users and roles | Yes | No | No | No | No |
+| Manage users and policies | Yes | No | No | No | No |
 | Upload documents | Yes | Yes | No | No | No |
-| View assigned documents | Yes | Yes | Yes | No | Shared only |
-| Approve access requests | Yes | Yes | No | No | No |
-| View audit logs | Yes | No | No | Yes | No |
-| Verify log integrity | Yes | No | No | Yes | No |
-| View alerts | Yes | No | No | Yes | No |
+| Highest document level | Restricted | Confidential | Internal | None | Public, shared only |
+| Delete documents | Yes | Request | Request | No | Request |
+| Approve or reject deletion | Yes | No | No | No | No |
+| Create share links | Yes | No | No | No | No |
+| View audit log and alerts | Yes | No | No | Yes | No |
+| Two-factor login | Required | Optional | Optional | Required | Optional |
 
-The Auditor is read-only on purpose: nobody who can change documents can also change the evidence.
+Document levels are for the default roles and policies. The server checks every permission on every request.
 
-## How It Works
+## How it works
 
-1. The user signs in on the login page (password, plus a one-time code for admins).
-2. The server finds the user's role and its permissions.
-3. For each document request, the server checks the role, the permission and the context rules (time, IP, sensitivity).
-4. If all checks pass, the document is decrypted and served. Otherwise the request is denied.
-5. Every attempt, allowed or denied, is written to the audit log and chained to the previous entry.
-6. A background analysis scores recent activity and raises alerts for unusual patterns.
+### Opening a document
 
-**Audit log chain:** each entry stores `SHA-256(user, action, result, ip, timestamp, previous_hash)`. If any old entry is changed or removed, the chain breaks and the integrity check shows where.
+1. The user must be signed in, with two-factor login completed if the role requires it.
+2. The role must be allowed to use documents.
+3. An enabled policy must match the role, document level, clearance and department.
+4. The hour and IP limits of every matching policy must be met.
+5. The file is sent, or access is refused. Both results are logged.
 
-## Tech Stack
+### Deleting a document
 
-| Layer | Technology |
+1. A Manager, Employee or External Viewer sends a request, with an optional reason.
+2. The document stays available while the request is pending.
+3. An admin approves or rejects the request.
+4. On approval, the record and its file are permanently removed.
+
+### Duress Mode
+
+1. The user sets a safety password on the **Security** page.
+2. If someone forces them to log in, they use that password instead of the real one.
+3. The server marks the session and answers every request with sample data. The real document code never runs.
+4. Uploads, deletions and settings changes do nothing.
+5. A red warning appears for the admin and auditor when they change page or return to the window.
+
+### Audit log
+
+Each entry stores a hash of its own details and of the previous entry:
+
+```
+entry_hash = SHA256(time | user | action | target | result | ip | previous_hash)
+```
+
+**Verify integrity** recalculates the whole chain and shows the first broken entry.
+
+## Tech stack
+
+| Part | Technology |
 |---|---|
-| Language | Python 3 |
-| Backend | Django |
-| Database | SQL (SQLite for development; MySQL or PostgreSQL for deployment) |
-| Frontend | HTML, CSS |
-| Password hashing | Argon2 (`argon2-cffi`) |
-| Two-factor login | TOTP (`pyotp`) |
-| Encryption | `cryptography` (Fernet) |
-| Anomaly detection | scikit-learn (Isolation Forest), pandas |
-| Tools | Git, GitHub, VS Code, Kali Linux (security testing) |
+| Frontend | React 19, Vite 8, CSS |
+| Backend | Python, Django 6.1 |
+| Database | SQLite |
+| Password hashing | Argon2 |
+| Two-factor login | PyOTP, qrcode |
+| Encryption of 2FA secrets | cryptography (Fernet) |
 
-## Project Structure
+## Project structure
 
 ```
-role-based-access-control/
-├── README.md
-├── requirements.txt
-├── .gitignore
-├── manage.py
-├── rbac_project/        # Django settings and URLs
-├── accounts/            # Users, roles, login
-├── documents/           # Protected documents
-├── audit/               # Hash-chained audit log
-├── alerts/              # Anomaly and denied-attempt alerts
-└── screenshots/
+client/
+  src/
+    Login.jsx               Login and two-factor steps
+    Dashboard.jsx           Layout and menu for each role
+    DocumentsPage.jsx       Upload, search and download
+    DeleteRequestsPage.jsx  Delete requests and approval
+    SharePage.jsx           Share links
+    PoliciesPage.jsx        Access policies
+    SecurityPage.jsx        Two-factor setup
+    SafetyPassword.jsx      Safety password for Duress Mode
+    DuressBanner.jsx        Forced login warning
+server/
+  rbac_project/             Settings, main URLs and network IP handling
+  accounts/
+    models.py               Database tables
+    access.py               Role and two-factor checks
+    abac.py                 Policy engine
+    mfa.py, mfa_api.py      Two-factor login
+    doc_api.py              Upload and download
+    delete_api.py           Delete and approval
+    share_api.py            Share links
+    policy_api.py           Policy management
+    duress.py               Duress Mode
+    audit.py                Hash-chained log
+    alerts.py               Alert rules
+    throttle.py             Rate limiting
+    test*.py                Automated tests
 ```
 
-## Getting Started
+## Setup
 
-### Prerequisites
+You need Python 3.12 or newer, Node.js 20.19 or newer, and Git. The commands are for Windows PowerShell.
 
-- Python 3.10 or newer
-- Git
+### 1. Backend
 
-### Installation
-
-```bash
-# 1. Clone the repository
-git clone https://github.com/<your-username>/role-based-access-control.git
-cd role-based-access-control
-
-# 2. Create and activate a virtual environment
-python -m venv venv
-venv\Scripts\activate            # Windows
-# source venv/bin/activate       # Linux / macOS
-
-# 3. Install dependencies
+```powershell
+git clone https://github.com/dheerajkurri/Role-Based-Access-Control-.git
+cd Role-Based-Access-Control-\server
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
+```
 
-# 4. Apply database migrations
+Create two secret keys:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(64))"
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Create a file named `.env` in the `server` folder. Never commit this file.
+
+```
+DJANGO_SECRET_KEY=paste-the-first-key
+TOTP_ENCRYPTION_KEY=paste-the-second-key
+DJANGO_DEBUG=True
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost:5173
+DJANGO_HTTPS=False
+```
+
+Create the database, an admin account and the default policies, then start the server:
+
+```powershell
 python manage.py migrate
-
-# 5. Create the first admin account
 python manage.py createsuperuser
-
-# 6. Start the server
+python manage.py shell -c "from accounts.abac import seed_default_policies; seed_default_policies()"
 python manage.py runserver
 ```
 
-Open `http://127.0.0.1:8000` and sign in with the admin account. Create other users and assign roles from the admin dashboard.
+### 2. Frontend
 
-### Configuration
+In a second terminal, from the main project folder:
 
-Keep secrets out of the repository. Set these as environment variables (for example in a local `.env` file, which is git-ignored):
+```powershell
+cd client
+npm install
+npm run dev
+```
 
-| Variable | Purpose |
+Open `http://localhost:5173` and sign in with the admin account. Set up two-factor login, then add other users on the **Users** page.
+
+### Notes on IP addresses
+
+- When the app is opened with `localhost`, the server uses the computer's current network IP.
+- The **Share Links** page shows this address as "yours is ...".
+- The default policy for Restricted documents allows only `127.0.0.1`. Create it again with your network IP to open those documents.
+- After changing networks, update the IP in your policies and create new share links.
+
+## Tests
+
+```powershell
+cd server
+python manage.py test accounts
+```
+
+There are 42 automated tests. They cover access rules, lockout, two-factor login, uploads, the audit chain, share links, deletion and Duress Mode. One test tries every API address, apart from login and logout, as every role during a forced login and checks that no real data is returned.
+
+## Security controls
+
+| Threat | Control |
 |---|---|
-| `SECRET_KEY` | Django secret key |
-| `DEBUG` | `True` for development, `False` for production |
-| `ENCRYPTION_KEY` | Key used to encrypt stored documents |
+| Password guessing | Account locks for 15 minutes after 5 failures, plus a limit per address |
+| Stolen password | Two-factor code; a used code is refused |
+| Forced login | Duress Mode with sample documents and an alert |
+| Stolen database | Argon2 password hashes and encrypted 2FA secrets |
+| Direct API calls | Role and policy checks on the server |
+| Guessing document numbers | Missing and forbidden documents give the same answer |
+| Disguised uploads | Allowed types only, 10 MB limit, content must match the extension |
+| Edited logs | Hash chain with an integrity check |
+| Forged requests | CSRF tokens and SameSite cookies |
+| Unattended computer | Session ends after 30 minutes without activity |
 
-## Security Notes
+## Limitations and future work
 
-- All permission checks run on the server; hiding a button is never treated as security.
-- Object-level checks prevent opening another document by changing an ID in the URL.
-- Database access goes through Django's ORM (parameterized queries); templates auto-escape output; CSRF tokens are enabled on forms.
-- Passwords are stored only as Argon2 hashes.
-- External users reach data only through the application, never directly through the database.
-- If a check cannot be completed, access is denied.
-
-## Roadmap
-
-- [x] Project setup and repository
-- [ ] Custom user model with email login and roles
-- [ ] Single login page with role-based redirect
-- [ ] Role and permission tables
-- [ ] Login lockout and rate limiting
-- [ ] Document upload, sensitivity levels and encrypted storage
-- [ ] External Viewer role with shared-document flag and expiry
-- [ ] Context-aware rules (time and IP)
-- [ ] Hash-chained audit log with integrity check
-- [ ] Alerts and anomaly detection
-- [ ] Testing, screenshots and demo
-
-## Limitations
-
-- The hash chain proves tampering only if a recent hash is kept somewhere an attacker cannot change; storing external anchor hashes is planned future work.
-- The anomaly model depends on data quality and can produce false positives; alerts are meant to be reviewed by a person.
-- Encryption keys kept on the same server give limited protection if that server is fully compromised.
+| Current limitation | Planned improvement |
+|---|---|
+| Uploaded files are not encrypted on disk | Encrypt files before saving |
+| Removal of the newest log entries is not detected | Store a recent hash outside the database |
+| Deleted documents cannot be recovered | Recycle bin with a waiting period |
+| Share links follow policy IP limits, but not clearance, department or hour rules | Apply all policy rules to share links |
+| Someone who knows the real documents may notice the samples in Duress Mode | Let the admin choose the sample documents |
+| Alerts use fixed rules | Machine-learning detection of unusual behaviour |
+| Runs on a local computer | Host with HTTPS and PostgreSQL |
 
 ## Author
 
