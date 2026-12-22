@@ -67,6 +67,10 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        "OPTIONS": {
+            "timeout": 20,                    # wait for the lock instead of failing early
+            "transaction_mode": "IMMEDIATE",  # make writers queue up
+        },
     }
 }
 
@@ -119,8 +123,12 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS
 SECURE_HSTS_PRELOAD = HTTPS
 
 # ---------- Context rules: extra checks on top of the role check ----------
+# ---------- Policy time zone (used by ABAC policies that have an hours window) ----------
 POLICY_TIMEZONE = "Asia/Kolkata"
-CONTEXT_POLICY = {
-    "restricted": {"hours": (9, 18), "allowed_ips": ["127.0.0.1", "::1"]},
-    "confidential": {"hours": (8, 20)},
-}
+
+# ---------- Two-factor authentication (TOTP) ----------
+TOTP_ISSUER = "Myth Solution Pvt Ltd"
+TOTP_ENCRYPTION_KEY = os.environ.get("TOTP_ENCRYPTION_KEY", "")
+if not TOTP_ENCRYPTION_KEY:
+    raise RuntimeError("TOTP_ENCRYPTION_KEY is missing. Add it to server/.env")
+MFA_REQUIRED_ROLES = ["admin", "auditor"]

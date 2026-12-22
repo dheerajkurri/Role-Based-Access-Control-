@@ -6,9 +6,10 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_http_methods
 
-from .access import can_view_document, check_context, roles_required
+from .abac import decide
+from .access import roles_required
 from .audit import log_event
-from .models import Document
+from .models import DEPARTMENTS, Document, Policy
 
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".docx", ".xlsx", ".png", ".jpg", ".jpeg"}
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -40,6 +41,7 @@ def _doc_json(d):
         "title": d.title,
         "description": d.description,
         "sensitivity": d.sensitivity,
+        "department": d.department,
         "owner": d.owner.email,
         "shared_externally": d.shared_externally,
         "external_expires_at": d.external_expires_at.isoformat() if d.external_expires_at else None,
@@ -61,8 +63,11 @@ def _parse_expiry(value):
 @require_http_methods(["GET", "POST"])
 def documents_list_create(request):
     if request.method == "GET":
+        policies = list(Policy.objects.filter(enabled=True))
         docs = Document.objects.select_related("owner").order_by("-created_at")
-        visible = [_doc_json(d) for d in docs if can_view_document(request.user, d)]
+        # Listing ignores the time and IP conditions; those are enforced on download
+        visible = [_doc_json(d) for d in docs
+                   if decide(request.user, d, request, policies, check_env=False)[0]]
         return JsonResponse({"documents": visible})
 
     # POST = upload
@@ -73,6 +78,7 @@ def documents_list_create(request):
     title = (request.POST.get("title") or "").strip()
     description = (request.POST.get("description") or "").strip()
     sensitivity = request.POST.get("sensitivity", "internal")
+    department = request.POST.get("department", "")
     shared = request.POST.get("shared_externally") == "true"
     upload = request.FILES.get("file")
 
@@ -82,6 +88,8 @@ def documents_list_create(request):
         return JsonResponse({"error": "Description is too long"}, status=400)
     if sensitivity not in SENSITIVITIES:
         return JsonResponse({"error": "Choose a valid sensitivity level"}, status=400)
+    if department and department not in DEPARTMENTS:
+        return JsonResponse({"error": "Choose a valid department"}, status=400)
     if upload is None:
         return JsonResponse({"error": "Choose a file to upload"}, status=400)
 
@@ -105,7 +113,7 @@ def documents_list_create(request):
         return JsonResponse({"error": str(e)}, status=400)
 
     doc = Document.objects.create(
-        title=title, description=description, sensitivity=sensitivity,
+        title=title, description=description, sensitivity=sensitivity, department=department,
         file=upload, owner=request.user,
         shared_externally=shared, external_expires_at=expiry if shared else None,
     )
@@ -123,12 +131,18 @@ def document_download(request, doc_id):
                   f"id {doc_id} (not found)", "denied")
         return JsonResponse({"error": "Access denied"}, status=403)
 
+    policies = list(Policy.objects.filter(enabled=True))
     target = f"{doc.id}: {doc.title}"
-    if not can_view_document(request.user, doc):
-        log_event(request, request.user.email, "document_download", target, "denied")
+
+    # Static attributes first (role, department, clearance, level)
+    static_ok, static_reason = decide(request.user, doc, request, policies, check_env=False)
+    if not static_ok:
+        log_event(request, request.user.email, "document_download",
+                  f"{target} ({static_reason})", "denied")
         return JsonResponse({"error": "Access denied"}, status=403)
 
-    allowed, reason = check_context(doc, request)
+    # Then the environment (hour and IP address)
+    allowed, reason = decide(request.user, doc, request, policies)
     if not allowed:
         log_event(request, request.user.email, "document_download",
                   f"{target} ({reason})", "denied")
@@ -139,5 +153,5 @@ def document_download(request, doc_id):
     except FileNotFoundError:
         return JsonResponse({"error": "File is missing on the server"}, status=404)
 
-    log_event(request, request.user.email, "document_download", target, "allowed")
+    log_event(request, request.user.email, "document_download", f"{target} ({reason})", "allowed")
     return FileResponse(handle, as_attachment=True, filename=os.path.basename(doc.file.name))

@@ -4,6 +4,16 @@ from django.db import models
 from django.utils import timezone
 
 
+DEPARTMENTS = ["Finance", "HR", "IT", "Operations", "Sales", "Legal"]
+DEPARTMENT_CHOICES = [(d, d) for d in DEPARTMENTS]
+LEVEL_CHOICES = [
+    ("public", "Public"),
+    ("internal", "Internal"),
+    ("confidential", "Confidential"),
+    ("restricted", "Restricted"),
+]
+
+
 class UserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra):
         if not email:
@@ -33,9 +43,18 @@ class User(AbstractUser):
     ]
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default="employee")
 
+    # Attributes used by the ABAC policies (blank clearance = the default for the role)
+    department = models.CharField(max_length=30, blank=True, choices=DEPARTMENT_CHOICES)
+    clearance = models.CharField(max_length=20, blank=True, choices=LEVEL_CHOICES)
+
     # Login lockout
     failed_attempts = models.PositiveIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
+
+    # Two-factor authentication (TOTP). The secret is stored encrypted.
+    totp_secret_enc = models.TextField(blank=True)
+    totp_enabled = models.BooleanField(default=False)
+    totp_last_step = models.BigIntegerField(default=0)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
@@ -47,6 +66,34 @@ class User(AbstractUser):
 
     def __str__(self):
         return f"{self.email} ({self.role})"
+
+
+class RecoveryCode(models.Model):
+    """Single-use backup codes for 2FA. Only a hash of each code is stored."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                             related_name="recovery_codes")
+    code_hash = models.CharField(max_length=255)
+    used_at = models.DateTimeField(null=True, blank=True)
+
+
+class Policy(models.Model):
+    """An ABAC rule. Access is allowed only if a matching policy has all its conditions met."""
+    name = models.CharField(max_length=100, unique=True)
+    description = models.CharField(max_length=255, blank=True)
+    enabled = models.BooleanField(default=True)
+    # Who and what the policy applies to (an empty list means any)
+    roles = models.JSONField(default=list, blank=True)
+    levels = models.JSONField(default=list, blank=True)
+    # Conditions that must all be true
+    require_clearance = models.BooleanField(default=True)
+    require_same_department = models.BooleanField(default=False)
+    hours_start = models.PositiveSmallIntegerField(null=True, blank=True)
+    hours_end = models.PositiveSmallIntegerField(null=True, blank=True)
+    allowed_ips = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.name
 
 
 class AuditLog(models.Model):
@@ -74,15 +121,11 @@ class AuditLog(models.Model):
 
 
 class Document(models.Model):
-    SENSITIVITY_CHOICES = [
-        ("public", "Public"),
-        ("internal", "Internal"),
-        ("confidential", "Confidential"),
-        ("restricted", "Restricted"),
-    ]
+    SENSITIVITY_CHOICES = LEVEL_CHOICES
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
-    sensitivity = models.CharField(max_length=20, choices=SENSITIVITY_CHOICES, default="internal")
+    sensitivity = models.CharField(max_length=20, choices=LEVEL_CHOICES, default="internal")
+    department = models.CharField(max_length=30, blank=True, choices=DEPARTMENT_CHOICES)
     file = models.FileField(upload_to="documents/")
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                               related_name="documents")
@@ -92,3 +135,36 @@ class Document(models.Model):
 
     def __str__(self):
         return self.title
+import secrets
+from django.utils import timezone as dj_timezone
+
+
+def make_share_token():
+    return secrets.token_urlsafe(32)
+
+
+class DocumentShare(models.Model):
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="shares")
+    email = models.EmailField()
+    allowed_ip = models.GenericIPAddressField()
+    permission = models.CharField(max_length=4, choices=[("read", "Read"), ("edit", "Edit")], default="read")
+    token = models.CharField(max_length=64, unique=True, default=make_share_token)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def denial_reason(self, user, ip, action="read"):
+        if user.email.lower() != self.email.lower():
+            return "This link was not shared with you"
+        if ip != self.allowed_ip:
+            return "Access is not allowed from this IP address"
+        if dj_timezone.now() >= self.expires_at:
+            return "This link has expired"
+        if action == "edit" and self.permission != "edit":
+            return "You have read-only access"
+        return None
+        
+class ShareEdit(models.Model):
+    share = models.ForeignKey(DocumentShare, on_delete=models.CASCADE, related_name="edits")
+    edited_by = models.EmailField()
+    edited_at = models.DateTimeField(auto_now_add=True)
+    seen = models.BooleanField(default=False)

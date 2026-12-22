@@ -1,16 +1,34 @@
 from django.urls import path
 
-from . import api, audit_api, doc_api
+from accounts import api, audit_api, doc_api, mfa_api, policy_api, share_api
+
 
 urlpatterns = [
     path("api/csrf/", api.csrf),
     path("api/login/", api.login_api),
+    path("api/login/totp/", mfa_api.login_totp),
     path("api/logout/", api.logout_api),
     path("api/me/", api.me),
     path("api/users/", api.users_api),
+    path("api/users/<int:user_id>/reset-2fa/", mfa_api.reset_user_2fa),
+    path("api/2fa/setup/", mfa_api.twofa_setup),
+    path("api/2fa/enable/", mfa_api.twofa_enable),
+    path("api/2fa/disable/", mfa_api.twofa_disable),
+    path("api/2fa/recovery-codes/", mfa_api.twofa_new_codes),
+    path("api/policies/", policy_api.policies_collection),
+    path("api/policies/seed/", policy_api.policies_seed),
+    path("api/policies/<int:policy_id>/", policy_api.policy_detail),
     path("api/documents/", doc_api.documents_list_create),
     path("api/documents/<int:doc_id>/download/", doc_api.document_download),
     path("api/audit/", audit_api.audit_list),
     path("api/audit/verify/", audit_api.audit_verify),
     path("api/alerts/", audit_api.alerts_list),
+]
+from . import share_api
+
+urlpatterns += [
+    path("api/shares/", share_api.shares),
+    path("api/shares/<str:token>/", share_api.share_detail),
+    path("api/shares/<str:token>/file/", share_api.share_file),
+    path("api/shares/<str:token>/update/", share_api.share_update),
 ]

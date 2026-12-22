@@ -15,7 +15,7 @@ export default function App() {
       .finally(() => setChecking(false));
   }, []);
 
-  // Back to the login page when the server ends the session (idle timeout)
+  // Back to the login page when the server ends the session
   useEffect(() => {
     const onExpired = () => setUser(null);
     window.addEventListener("session-expired", onExpired);
@@ -24,6 +24,6 @@ export default function App() {
 
   if (checking) return null;
   return user
-    ? <Dashboard user={user} onLogout={() => setUser(null)} />
+    ? <Dashboard user={user} onLogout={() => setUser(null)} onUserChange={setUser} />
     : <Login onLogin={setUser} />;
 }

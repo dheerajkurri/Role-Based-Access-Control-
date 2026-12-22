@@ -1,6 +1,8 @@
 import json
+import time
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -10,21 +12,33 @@ from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
-from .access import roles_required
+from .abac import LEVEL_RANK, ROLE_DEFAULT_CLEARANCE, effective_clearance
+from .access import login_required_json, roles_required
 from .audit import log_event
+from .models import DEPARTMENTS
 from .throttle import clear_failures, is_blocked, register_failure
 
 User = get_user_model()
 VALID_ROLES = [value for value, _label in User.ROLE_CHOICES]
 
-MAX_FAILED_ATTEMPTS = 5       # wrong passwords before one account locks
+MAX_FAILED_ATTEMPTS = 5       # wrong passwords or codes before one account locks
 LOCK_MINUTES = 15
 IP_FAILURE_LIMIT = 15         # failed logins from one address before it is blocked
 IP_WINDOW_SECONDS = 10 * 60
 
 
-def _user_json(user):
-    return {"email": user.email, "role": user.role}
+def me_payload(user, session):
+    required = user.role in settings.MFA_REQUIRED_ROLES
+    verified = bool(session.get("mfa_verified"))
+    return {
+        "email": user.email,
+        "role": user.role,
+        "department": user.department,
+        "clearance": effective_clearance(user),
+        "totp_enabled": user.totp_enabled,
+        "mfa_required": required,
+        "mfa_setup_required": required and not verified,
+    }
 
 
 def _json_body(request):
@@ -60,7 +74,6 @@ def login_api(request):
 
     account = User.objects.filter(email__iexact=email).first()
 
-    # Locked accounts are refused before the password is even checked
     if account and account.is_locked():
         minutes = int((account.locked_until - timezone.now()).total_seconds() // 60) + 1
         log_event(request, email, "login", "account locked", "denied")
@@ -83,13 +96,25 @@ def login_api(request):
         log_event(request, email, "login", "wrong credentials", "failed")
         return JsonResponse({"error": "Incorrect email or password"}, status=401)
 
+    if user.totp_enabled:
+        # Correct password, but the person is NOT signed in until the code is verified.
+        # The failure counters are left alone so this step cannot be used to reset them.
+        request.session.cycle_key()
+        request.session["pending_user_id"] = user.pk
+        request.session["pending_at"] = time.time()
+        request.session["pending_tries"] = 0
+        log_event(request, user.email, "login", "password ok, waiting for 2FA code", "pending")
+        return JsonResponse({"needs_totp": True})
+
     clear_failures(request, "login")
     user.failed_attempts = 0
     user.locked_until = None
     user.save(update_fields=["failed_attempts", "locked_until"])
     login(request, user)  # Django starts a fresh session here
-    log_event(request, user.email, "login", "", "success")
-    return JsonResponse(_user_json(user))
+    request.session["mfa_verified"] = False
+    required = user.role in settings.MFA_REQUIRED_ROLES
+    log_event(request, user.email, "login", "2FA setup required" if required else "", "success")
+    return JsonResponse(me_payload(user, request.session))
 
 
 @require_POST
@@ -100,10 +125,9 @@ def logout_api(request):
     return JsonResponse({"ok": True})
 
 
+@login_required_json
 def me(request):
-    if not request.user.is_authenticated:
-        return JsonResponse({"error": "Not signed in"}, status=401)
-    return JsonResponse(_user_json(request.user))
+    return JsonResponse(me_payload(request.user, request.session))
 
 
 @roles_required("admin")
@@ -111,10 +135,15 @@ def me(request):
 def users_api(request):
     if request.method == "GET":
         users = User.objects.order_by("email")
-        return JsonResponse({"users": [
-            {"id": u.id, "email": u.email, "role": u.role, "is_active": u.is_active}
-            for u in users
-        ]})
+        return JsonResponse({"users": [{
+            "id": u.id,
+            "email": u.email,
+            "role": u.role,
+            "department": u.department,
+            "clearance": u.clearance or ROLE_DEFAULT_CLEARANCE.get(u.role, "public"),
+            "totp_enabled": u.totp_enabled,
+            "is_active": u.is_active,
+        } for u in users]})
 
     data = _json_body(request)
     if data is None:
@@ -123,6 +152,8 @@ def users_api(request):
     email = str(data.get("email") or "").strip().lower()
     role = data.get("role")
     password = str(data.get("password") or "")
+    department = str(data.get("department") or "")
+    clearance = str(data.get("clearance") or "")
 
     try:
         validate_email(email)
@@ -130,6 +161,10 @@ def users_api(request):
         return JsonResponse({"error": "Enter a valid email address"}, status=400)
     if role not in VALID_ROLES:
         return JsonResponse({"error": "Choose a valid role"}, status=400)
+    if department and department not in DEPARTMENTS:
+        return JsonResponse({"error": "Choose a valid department"}, status=400)
+    if clearance and clearance not in LEVEL_RANK:
+        return JsonResponse({"error": "Choose a valid clearance"}, status=400)
     if User.objects.filter(email__iexact=email).exists():
         return JsonResponse({"error": "A user with this email already exists"}, status=400)
     try:
@@ -137,9 +172,7 @@ def users_api(request):
     except ValidationError as e:
         return JsonResponse({"error": " ".join(e.messages)}, status=400)
 
-    user = User.objects.create_user(email=email, password=password, role=role)
+    user = User.objects.create_user(email=email, password=password, role=role,
+                                    department=department, clearance=clearance)
     log_event(request, request.user.email, "user_create", f"{user.email} as {role}", "success")
-    return JsonResponse(
-        {"id": user.id, "email": user.email, "role": user.role, "is_active": user.is_active},
-        status=201,
-    )
+    return JsonResponse({"id": user.id, "email": user.email, "role": user.role}, status=201)

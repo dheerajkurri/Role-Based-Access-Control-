@@ -42,6 +42,7 @@ export const LEVELS = [
   ["restricted", "Restricted"],
 ];
 export const LEVEL_LABEL = Object.fromEntries(LEVELS);
+export const DEPARTMENTS = ["Finance", "HR", "IT", "Operations", "Sales", "Legal"];
 
 export function formatTime(iso) {
   return new Date(iso).toLocaleString(undefined, {

@@ -4,7 +4,8 @@ const LEVEL_TONE = { public: "ok", internal: "info", confidential: "warn", restr
 
 export function ResultBadge({ result }) {
   const good = result === "success" || result === "allowed";
-  return <span className={"badge " + (good ? "ok" : "bad")}>{result}</span>;
+  const tone = good ? "ok" : result === "pending" ? "warn" : "bad";
+  return <span className={"badge " + tone}>{result}</span>;
 }
 
 export function LevelBadge({ level }) {

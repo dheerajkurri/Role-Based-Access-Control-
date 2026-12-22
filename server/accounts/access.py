@@ -1,21 +1,40 @@
-from datetime import datetime
 from functools import wraps
-from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.http import JsonResponse
-from django.utils import timezone
 
 from .audit import log_event
 
 
+def login_required_json(view):
+    """Signed in is enough (used for the 2FA setup endpoints)."""
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "Not signed in"}, status=401)
+        return view(request, *args, **kwargs)
+    return wrapper
+
+
+def mfa_ok(request):
+    """Roles that must use 2FA only get in after verifying a code in this session."""
+    if request.user.role in settings.MFA_REQUIRED_ROLES:
+        return bool(request.session.get("mfa_verified"))
+    return True
+
+
 def roles_required(*roles):
-    """Server-side check: only signed-in users with one of these roles get through."""
+    """Server-side check: signed in, 2FA satisfied, and one of these roles."""
     def decorator(view):
         @wraps(view)
         def wrapper(request, *args, **kwargs):
             if not request.user.is_authenticated:
                 return JsonResponse({"error": "Not signed in"}, status=401)
+            if not mfa_ok(request):
+                log_event(request, request.user.email, "access_denied",
+                          request.path + " (2FA not verified)", "denied")
+                return JsonResponse({"error": "Two-factor authentication is required",
+                                     "code": "mfa_required"}, status=403)
             if request.user.role not in roles:
                 log_event(request, request.user.email, "access_denied",
                           request.path, "denied")
@@ -23,42 +42,3 @@ def roles_required(*roles):
             return view(request, *args, **kwargs)
         return wrapper
     return decorator
-
-
-# Which sensitivity levels each role can open
-VIEW_LEVELS = {
-    "admin": {"public", "internal", "confidential", "restricted"},
-    "manager": {"public", "internal", "confidential"},
-    "employee": {"public", "internal"},
-}
-
-
-def can_view_document(user, doc):
-    if user.role in VIEW_LEVELS:
-        return doc.sensitivity in VIEW_LEVELS[user.role]
-    if user.role == "external":
-        not_expired = (doc.external_expires_at is None
-                       or doc.external_expires_at > timezone.now())
-        return doc.shared_externally and doc.sensitivity != "restricted" and not_expired
-    return False  # auditor and any unknown role
-
-
-def check_context(doc, request):
-    """Extra rules on top of the role check: working hours and allowed IPs.
-    Returns (allowed, reason)."""
-    policy = getattr(settings, "CONTEXT_POLICY", {}).get(doc.sensitivity)
-    if not policy:
-        return True, ""
-
-    tz = ZoneInfo(getattr(settings, "POLICY_TIMEZONE", "UTC"))
-    hour = datetime.now(tz).hour
-    start, end = policy.get("hours", (0, 24))
-    if not (start <= hour < end):
-        return False, f"outside allowed hours ({start}:00 to {end}:00)"
-
-    allowed_ips = policy.get("allowed_ips")
-    if allowed_ips:
-        ip = request.META.get("REMOTE_ADDR", "")
-        if ip not in allowed_ips:
-            return False, f"IP {ip} is not allowed"
-    return True, ""

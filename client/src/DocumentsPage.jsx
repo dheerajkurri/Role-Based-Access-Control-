@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, apiUpload, downloadFile } from "./api";
-import { LEVELS, formatDate } from "./config";
+import { DEPARTMENTS, LEVELS, formatDate } from "./config";
 import { Icon } from "./icons";
 import { LevelBadge, Notice } from "./ui";
 import "./Login.css";
@@ -10,6 +10,7 @@ export default function DocumentsPage({ user }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [sensitivity, setSensitivity] = useState("internal");
+  const [department, setDepartment] = useState("");
   const [file, setFile] = useState(null);
   const [fileKey, setFileKey] = useState(0);
   const [shared, setShared] = useState(false);
@@ -49,6 +50,7 @@ export default function DocumentsPage({ user }) {
       form.append("title", title);
       form.append("description", description);
       form.append("sensitivity", sensitivity);
+      form.append("department", department);
       form.append("file", file);
       form.append("shared_externally", shared ? "true" : "false");
       if (shared && expiry) form.append("external_expires_at", expiry);
@@ -57,6 +59,7 @@ export default function DocumentsPage({ user }) {
       setTitle("");
       setDescription("");
       setSensitivity("internal");
+      setDepartment("");
       setFile(null);
       setFileKey((k) => k + 1);
       setShared(false);
@@ -98,7 +101,9 @@ export default function DocumentsPage({ user }) {
           <div className="card-head">
             <div>
               <h3 className="card-title">Upload a document</h3>
-              <p className="card-sub">The sensitivity level decides which roles can open the file.</p>
+              <p className="card-sub">
+                Level and department decide who can open the file, together with the access policies.
+              </p>
             </div>
           </div>
           <form className="form-grid" onSubmit={handleUpload}>
@@ -116,7 +121,15 @@ export default function DocumentsPage({ user }) {
                 ))}
               </select>
             </div>
-            <div className="field span-2">
+            <div className="field">
+              <label htmlFor="d-dept">Department</label>
+              <select id="d-dept" className="input" value={department}
+                      onChange={(e) => setDepartment(e.target.value)}>
+                <option value="">All departments</option>
+                {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
+              </select>
+            </div>
+            <div className="field">
               <label htmlFor="d-desc">Description (optional)</label>
               <input id="d-desc" className="input" type="text" value={description}
                      onChange={(e) => setDescription(e.target.value)} />
@@ -174,14 +187,15 @@ export default function DocumentsPage({ user }) {
           <table className="table">
             <thead>
               <tr>
-                <th>Title</th><th>Level</th><th>Owner</th><th>External</th><th>Uploaded</th><th></th>
+                <th>Title</th><th>Level</th><th>Department</th><th>Owner</th>
+                <th>External</th><th>Uploaded</th><th></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="6" className="cell-sub">Loading...</td></tr>
+                <tr><td colSpan="7" className="cell-sub">Loading...</td></tr>
               ) : filtered.length === 0 ? (
-                <tr><td colSpan="6" className="cell-sub">No documents available for your role.</td></tr>
+                <tr><td colSpan="7" className="cell-sub">No documents available for you.</td></tr>
               ) : (
                 filtered.map((d) => (
                   <tr key={d.id}>
@@ -190,6 +204,7 @@ export default function DocumentsPage({ user }) {
                       {d.description && <div className="cell-sub">{d.description}</div>}
                     </td>
                     <td><LevelBadge level={d.sensitivity} /></td>
+                    <td>{d.department || "All"}</td>
                     <td>{d.owner}</td>
                     <td>
                       {d.shared_externally
