@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api, apiUpload, downloadFile } from "./api";
 import { DEPARTMENTS, LEVELS, formatDate } from "./config";
 import { Icon } from "./icons";
+import DeleteButton from "./DeleteButton";
+import { useDeletions } from "./deletions";
 import { LevelBadge, Notice } from "./ui";
 import "./Login.css";
 
@@ -23,6 +25,7 @@ export default function DocumentsPage({ user }) {
   const [saving, setSaving] = useState(false);
 
   const canUpload = user.role === "admin" || user.role === "manager";
+  const { requests: deleteRequests } = useDeletions(docs);
   const canShare = user.role === "admin";
 
   async function loadDocs() {
@@ -213,9 +216,13 @@ export default function DocumentsPage({ user }) {
                     </td>
                     <td className="mono">{formatDate(d.created_at)}</td>
                     <td>
-                      <button className="btn btn-ghost btn-sm" onClick={() => handleDownload(d)}>
-                        <Icon name="download" size={15} /> Download
-                      </button>
+                      <div className="row-actions">
+                        <button className="btn btn-ghost btn-sm" onClick={() => handleDownload(d)}>
+                          <Icon name="download" size={15} /> Download
+                        </button>
+                        <DeleteButton user={user} doc={d} requests={deleteRequests}
+                                      onDone={(text) => { setError(""); setMessage(text); loadDocs(); }} />
+                      </div>
                     </td>
                   </tr>
                 ))

@@ -4,6 +4,8 @@ import { AUDIT_ROLES, COMPANY, DOC_ROLES, ROLE_INFO, ROLE_LABEL } from "./config
 import { Icon } from "./icons";
 import Overview from "./Overview";
 import DocumentsPage from "./DocumentsPage";
+import DeleteRequestsPage from "./DeleteRequestsPage";
+import DeleteBadge from "./DeleteBadge";
 import AuditPage from "./AuditPage";
 import AlertsPage from "./AlertsPage";
 import UsersPage from "./UsersPage";
@@ -15,6 +17,7 @@ import "./Login.css";
 function navFor(role) {
   const items = [{ id: "home", label: "Overview", icon: "home" }];
   if (DOC_ROLES.includes(role)) items.push({ id: "documents", label: "Documents", icon: "file" });
+  if (DOC_ROLES.includes(role)) items.push({ id: "deletions", label: "Delete Requests", icon: "trash" });
   items.push({ id: "shares", label: role === "admin" ? "Share Links" : "Shared with me", icon: "file" });
   if (AUDIT_ROLES.includes(role)) {
     items.push({ id: "audit", label: "Audit Log", icon: "activity" });
@@ -107,6 +110,7 @@ export default function Dashboard({ user, onLogout, onUserChange }) {
             <button key={item.id} onClick={() => go(item.id)}
                     className={"nav-item" + (current.id === item.id ? " active" : "")}>
               <Icon name={item.icon} /> {item.label}
+              {item.id === "deletions" && user.role === "admin" && <DeleteBadge view={view} />}
               {item.id === "shares" && edits > 0 && (
                 <span className="badge bad" style={{ marginLeft: "auto" }}>{edits} new</span>
               )}
@@ -155,6 +159,7 @@ export default function Dashboard({ user, onLogout, onUserChange }) {
         <main className="content">
           {current.id === "home" && <Overview user={user} onNavigate={go} />}
           {current.id === "documents" && <DocumentsPage user={user} />}
+          {current.id === "deletions" && <DeleteRequestsPage user={user} />}
           {current.id === "shares" && <SharePage user={user} onEdits={setEdits} />}
           {current.id === "audit" && <AuditPage />}
           {current.id === "alerts" && <AlertsPage />}

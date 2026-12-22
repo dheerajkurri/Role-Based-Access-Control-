@@ -168,3 +168,33 @@ class ShareEdit(models.Model):
     edited_by = models.EmailField()
     edited_at = models.DateTimeField(auto_now_add=True)
     seen = models.BooleanField(default=False)
+    
+
+class DeleteRequest(models.Model):
+    """A non-admin asks for a document to be deleted. Only an admin can approve it."""
+    STATUS_CHOICES = [
+        ("pending", "Pending"),
+        ("approved", "Approved"),
+        ("rejected", "Rejected"),
+    ]
+    document = models.ForeignKey(Document, null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name="delete_requests")
+    document_title = models.CharField(max_length=200)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True,
+                                     on_delete=models.SET_NULL, related_name="delete_requests")
+    requester_email = models.CharField(max_length=254)
+    reason = models.CharField(max_length=300, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="pending")
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_by_email = models.CharField(max_length=254, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["document", "requested_by"],
+                                    condition=models.Q(status="pending"),
+                                    name="one_pending_delete_request"),
+        ]
+
+    def __str__(self):
+        return f"{self.document_title} ({self.status})"
