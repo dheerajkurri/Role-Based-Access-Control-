@@ -364,7 +364,7 @@ input:-webkit-autofill:focus {
 /* Stat cards */
 .stats { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; align-items: stretch; }
 .stat {
-  display: flex; flex-direction: column; justify-content: space-between; gap: 18px;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 18px;
   min-height: 156px; padding: 20px 22px 20px 26px; position: relative; overflow: hidden;
   transition: transform 0.15s, box-shadow 0.15s;
 }
@@ -381,7 +381,7 @@ input:-webkit-autofill:focus {
   width: 38px; height: 38px; flex: none; border-radius: 12px; display: grid; place-items: center;
   color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, white);
 }
-.stat-body { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.stat-body { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; min-height: 40px; }
 .stat-value { font-size: 40px; font-weight: 800; line-height: 1; letter-spacing: -1px; margin: 0; color: var(--text); }
 .stat-hint { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
 .spark { flex: none; }

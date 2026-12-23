@@ -68,12 +68,12 @@ function Stat({ icon, label, value, hint, series, color }) {
         <span className="stat-label">{label}</span>
         <span className="stat-ico"><Icon name={icon} size={18} /></span>
       </div>
-      <div className="stat-body">
-        <div>
+      <div>
+        <div className="stat-body">
           <div className="stat-value">{value}</div>
-          {hint && <div className="stat-hint">{hint}</div>}
+          {series && <Spark values={series} color={COLORS[color] || COLORS.blue} />}
         </div>
-        {series && <Spark values={series} color={COLORS[color] || COLORS.blue} />}
+        {hint && <div className="stat-hint">{hint}</div>}
       </div>
     </div>
   );
